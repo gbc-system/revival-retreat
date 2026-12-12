@@ -3,8 +3,8 @@
 개인별 암호화 배정 조회와 오프라인 QR 갱신을 위한 GitHub Pages PWA입니다.
 현재 배포 자료는 **가상 300명 테스트 데이터**입니다.
 
-- 참석자: https://qhtjd1995-source.github.io/revival-retreat/
-- 관리자: https://qhtjd1995-source.github.io/revival-retreat/admin.html
+- 참석자: https://gbc-system.github.io/revival-retreat/
+- 관리자: https://gbc-system.github.io/revival-retreat/admin.html
 
 ## 이 저장소의 배포 방식
 
