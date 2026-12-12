@@ -1,2 +1,28 @@
-# revival-retreat
-REVIVAL retreat guide — encrypted personal assignments and offline QR updates (sample data)
+# REVIVAL 수련회 안내
+
+개인별 암호화 배정 조회와 오프라인 QR 갱신을 위한 GitHub Pages PWA입니다.
+현재 배포 자료는 **가상 300명 테스트 데이터**입니다.
+
+- 참석자: https://qhtjd1995-source.github.io/revival-retreat/
+- 관리자: https://qhtjd1995-source.github.io/revival-retreat/admin.html
+
+## 이 저장소의 배포 방식
+
+`site.zip` 안에 웹페이지와 공개 배포 파일이 있습니다. GitHub Actions가 압축을 해제해 Pages로 배포합니다. `site.zip`을 교체하면 자동으로 다시 배포합니다.
+
+실제 운영진 페이지에서 **GitHub 전체 배포 ZIP**을 내려받고 이름을 `site.zip`으로 바꾸어 이 저장소 루트에 업로드하세요. Pages 배포 원본은 **GitHub Actions**입니다. 이 저장소에는 ZIP을 그대로 올리며 직접 압축을 풀어 올릴 필요가 없습니다.
+
+**공개 금지:** 실제 전체 명렬표, 개인 접속코드 XLSX, 관리자 백업, 비밀번호, samples 폴더, 전체 소스 ZIP.
+배정 데이터가 바뀌면 운영진 원본의 최신 버전에서 전체 배포 ZIP을 다시 내보냅니다. 기존 행사 ID와 암호키를 유지하세요.
+
+## 첫 테스트
+
+1. 관리자 화면을 엽니다.
+2. 별도로 받은 가상 V1 관리자 백업을 복원합니다.
+3. 테스트용 비밀번호와 접속코드는 공개 저장소에 올리지 않고 별도 샘플 자료에서 확인합니다.
+4. 참석자는 개인 코드로 최초 온라인 로그인한 뒤 오프라인 준비 완료를 확인합니다.
+5. 실제 아이폰/갤럭시 카메라와 설치 PWA의 오프라인 재실행을 검증한 뒤 실제 행사 자료를 반영합니다.
+
+## 코드 확인
+
+`site.zip`에 HTML, CSS, JS, 로컬 라이브러리 및 라이선스가 포함돼 있습니다. 별도 유료 서버가 필요하지 않습니다. 온라인 자동 동기화, SMS 발송, 이름·전화번호 기반 본인 인증은 포함하지 않습니다.
