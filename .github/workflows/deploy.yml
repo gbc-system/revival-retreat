@@ -1,0 +1,45 @@
+name: Deploy REVIVAL
+on:
+  push:
+    branches: [main]
+    paths: [site.zip, .github/workflows/deploy.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: revival-pages
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Extract public site bundle
+        run: |
+          python3 - <<'PY'
+          import pathlib, zipfile
+          with zipfile.ZipFile('site.zip') as archive:
+              assert sum(i.file_size for i in archive.infolist()) < 100_000_000
+              for item in archive.infolist():
+                  path = pathlib.PurePosixPath(item.filename)
+                  assert not path.is_absolute() and '..' not in path.parts
+                  assert path.parts[0] not in {'samples', 'tests', 'tools', 'docs'}
+              assert 'index.html' in archive.namelist()
+              assert 'admin.html' in archive.namelist()
+              archive.extractall('_site')
+          PY
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
