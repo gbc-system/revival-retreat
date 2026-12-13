@@ -25,12 +25,19 @@ return response(request,env,{error:'등록 형식 오류'},400)}
 // The administrator's password never leaves the browser. Cloud authentication uses a
 // separately salted PBKDF2 credential; the vault remains password-encrypted end to end.
 const cloudDDL=[
+ 'CREATE TABLE IF NOT EXISTS retreat_schedules(event TEXT PRIMARY KEY,revision INTEGER NOT NULL,days TEXT NOT NULL,updated INTEGER NOT NULL)',
  'CREATE TABLE IF NOT EXISTS admin_vaults(event TEXT PRIMARY KEY,base_id TEXT NOT NULL,auth_salt TEXT NOT NULL,auth_hash TEXT NOT NULL,vault TEXT NOT NULL,revision INTEGER NOT NULL,version INTEGER NOT NULL,digest TEXT NOT NULL,last_request TEXT NOT NULL,publication_id TEXT,published_version INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL)',
  'CREATE TABLE IF NOT EXISTS cloud_bundles(id TEXT PRIMARY KEY,event TEXT NOT NULL,version INTEGER NOT NULL,bundle TEXT NOT NULL,digest TEXT NOT NULL,created INTEGER NOT NULL)',
  'CREATE INDEX IF NOT EXISTS cloud_bundles_event ON cloud_bundles(event,created)'
 ];
 const cloudReady=new WeakMap();
 async function cloudSchema(db){if(!cloudReady.has(db))cloudReady.set(db,db.batch(cloudDDL.map(sql=>db.prepare(sql))).catch(e=>{cloudReady.delete(db);throw e}));await cloudReady.get(db)}
+// Common itinerary only; never contains login credentials or participant data.
+const emptySchedule=()=>Array.from({length:3},()=>({date:'',items:[]}));
+const dateOK=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
+const timeOK=s=>typeof s==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+function scheduleDays(input){ensure(Array.isArray(input)&&input.length===3,'schedule');const days=input.map(d=>{ensure(d&&typeof d.date==='string'&&(!d.date||dateOK(d.date))&&Array.isArray(d.items)&&d.items.length<=80,'schedule');ensure(!d.items.length||d.date,'date');const items=d.items.map(i=>{ensure(i&&timeOK(i.start)&&typeof i.end==='string'&&(!i.end||timeOK(i.end)&&i.end>i.start)&&typeof i.title==='string'&&i.title.trim().length>0&&i.title.trim().length<=150&&typeof i.place==='string'&&i.place.trim().length<=150,'item');return {start:i.start,end:i.end,title:i.title.trim(),place:i.place.trim()}}).sort((a,b)=>a.start.localeCompare(b.start));return {date:d.date,items}});const dates=days.map(d=>d.date).filter(Boolean);ensure(dates.every((d,i)=>!i||d>dates[i-1]),'dates');return days}
+async function readSchedule(db,event){const r=await db.prepare('SELECT revision,days,updated FROM retreat_schedules WHERE event=?').bind(event).first();return {event,revision:r?.revision||0,days:r?scheduleDays(JSON.parse(r.days)):emptySchedule(),updated:r?.updated||0}}
 const equal=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0};
 const cloudInfo=row=>({configured:!!row,revision:row?.revision||0,version:row?.version||0,salt:row?.auth_salt||null,publishedVersion:row?.published_version||0,publication:row?.publication_id||null});
 const validVault=v=>v?.format==='RV-VAULT-1'&&v.iterations===310000&&/^[\w-]{22}$/.test(v.salt||'')&&/^[\w-]{16}$/.test(v.iv||'')&&typeof v.data==='string'&&/^[\w-]+$/.test(v.data)&&v.data.length<1400000;
@@ -43,6 +50,7 @@ async function cloudRoute(request,env,config,keys,now,ipKey,path){
  const row=await env.DB.prepare('SELECT * FROM admin_vaults WHERE event=?').bind(config.event).first();
  if(path==='/admin/info')return response(request,env,{...cloudInfo(row),event:config.event,baseId:config.baseId});
  if(path==='/public'){
+  if(p.kind==='schedule')return response(request,env,await readSchedule(env.DB,config.event));
   const id=p.publication||row?.publication_id;
   if(!id||!/^[\w-]{22}$/.test(id))return response(request,env,{error:'아직 서버에 반영된 배정이 없습니다.'},404);
   const published=await env.DB.prepare('SELECT bundle FROM cloud_bundles WHERE id=? AND event=?').bind(id,config.event).first();
@@ -67,6 +75,16 @@ async function cloudRoute(request,env,config,keys,now,ipKey,path){
  if(path==='/admin/login'&&!await budget(env.DB,'admin-login:'+ipKey,20,900,now))return response(request,env,{error:'로그인 시도가 많습니다. 15분 뒤 다시 시도해 주세요.'},429);
  if(!await adminAuth(p,row,keys))return response(request,env,{error:'관리자 비밀번호를 확인해 주세요.'},401);
  if(path==='/admin/login')return response(request,env,{...cloudInfo(row),vault:JSON.parse(row.vault),digest:row.digest});
+ if(path==='/admin/schedule'){
+  if(p.action==='read')return response(request,env,await readSchedule(env.DB,config.event));
+  if(p.action!=='save'||!Number.isSafeInteger(p.scheduleRevision)||p.scheduleRevision<0)return response(request,env,{error:'일정표 요청 형식을 확인해 주세요.'},400);
+  let days;try{days=scheduleDays(p.days)}catch{return response(request,env,{error:'DAY별 날짜, 시작·종료 시각, 일정명을 확인해 주세요.'},400)}
+  const current=await readSchedule(env.DB,config.event);
+  if(current.revision!==p.scheduleRevision)return response(request,env,{error:'다른 운영진이 일정을 수정했습니다. 서버 일정을 다시 불러온 뒤 수정해 주세요.'},409);
+  const saved=await env.DB.prepare('INSERT INTO retreat_schedules(event,revision,days,updated) VALUES (?,1,?,?) ON CONFLICT(event) DO UPDATE SET revision=retreat_schedules.revision+1,days=excluded.days,updated=excluded.updated WHERE retreat_schedules.revision=? RETURNING revision').bind(config.event,JSON.stringify(days),now,p.scheduleRevision).first();
+  if(!saved)return response(request,env,{error:'다른 운영진이 일정을 수정했습니다. 서버 일정을 다시 불러와 주세요.'},409);
+  return response(request,env,{event:config.event,revision:saved.revision,days,updated:now});
+ }
  if(!Number.isSafeInteger(p.expectedRevision)||p.expectedRevision<1)return response(request,env,{error:'다시 로그인해 최신 자료를 불러오세요.'},409);
  if(path==='/admin/password'){
   let q;try{q=await adminPacket(p.packet,config,'cloud-password-change')}catch{return response(request,env,{error:'비밀번호 변경 요청의 관리자 서명을 확인할 수 없습니다.'},403)}
@@ -118,7 +136,7 @@ async function cloudRoute(request,env,config,keys,now,ipKey,path){
  return response(request,env,{error:'Not found'},404);
 }
 export default {
- async fetch(request,env,ctx){try{const url=new URL(request.url);if(request.headers.get('Origin')!==env.APP_ORIGIN)return response(request,env,{error:'허용되지 않은 출처'},403);if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':env.APP_ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'3600','Vary':'Origin'}});if(request.method!=='POST'||!['/login','/registry','/admin/info','/admin/enroll','/admin/login','/admin/save','/admin/password','/admin/publish','/public'].includes(url.pathname))return response(request,env,{error:'Not found'},404);const config=JSON.parse(env.PUBLIC_CONFIG||'null');ensure(config?.schema===1&&config.pub&&!config.pub.d&&config.event&&config.baseId&&env.DB,'configuration');const keys=await secrets(env),now=Math.floor(Date.now()/1000);const ip=request.headers.get('CF-Connecting-IP');ensure(ip,'configuration');const ipKey=await mac(keys.hmac,'ip:'+ip);if(!await budget(env.DB,(url.pathname==='/public'?'public-ip:':'ip:')+ipKey,url.pathname==='/public'?12000:url.pathname==='/registry'?120:400,900,now))return response(request,env,{error:'조회 시도가 많습니다. 잠시 후 다시 시도해 주세요.'},429);
+ async fetch(request,env,ctx){try{const url=new URL(request.url);if(request.headers.get('Origin')!==env.APP_ORIGIN)return response(request,env,{error:'허용되지 않은 출처'},403);if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':env.APP_ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'3600','Vary':'Origin'}});if(request.method!=='POST'||!['/login','/registry','/admin/info','/admin/enroll','/admin/login','/admin/save','/admin/password','/admin/schedule','/admin/publish','/public'].includes(url.pathname))return response(request,env,{error:'Not found'},404);const config=JSON.parse(env.PUBLIC_CONFIG||'null');ensure(config?.schema===1&&config.pub&&!config.pub.d&&config.event&&config.baseId&&env.DB,'configuration');const keys=await secrets(env),now=Math.floor(Date.now()/1000);const ip=request.headers.get('CF-Connecting-IP');ensure(ip,'configuration');const ipKey=await mac(keys.hmac,'ip:'+ip);if(!await budget(env.DB,(url.pathname==='/public'?'public-ip:':'ip:')+ipKey,url.pathname==='/public'?12000:url.pathname==='/registry'?120:400,900,now))return response(request,env,{error:'조회 시도가 많습니다. 잠시 후 다시 시도해 주세요.'},429);
  if(url.pathname.startsWith('/admin/')||url.pathname==='/public')return await cloudRoute(request,env,config,keys,now,ipKey,url.pathname);
  if(url.pathname==='/registry')return await register(request,env,config,keys,now);
  const p=await body(request,2048);if(p.event!==config.event||typeof p.name!=='string'||!p.name.trim()||p.name.length>80||typeof p.last4!=='string'||!/^\d{4}$/.test(p.last4))return response(request,env,{error:generic},401);const nameKey=await mac(keys.hmac,'name:'+config.event+':'+normalizeName(p.name));if(!await budget(env.DB,'name:'+nameKey,10,900,now))return response(request,env,{error:'조회 시도가 많습니다. 15분 뒤 다시 시도해 주세요.'},429);const active=await env.DB.prepare('SELECT * FROM login_active WHERE event=?').bind(config.event).first();if(!active)return response(request,env,{error:'운영진이 로그인 명단을 등록 중입니다.'},503);const hash=await lookup(keys.hmac,config.event,p.name,p.last4),row=await env.DB.prepare('SELECT iv,ciphertext FROM login_rows WHERE registry=? AND lookup_hash=?').bind(active.registry,hash).first();if(!row)return response(request,env,{error:generic},401);const data=await decrypt(keys.aes,row,config.event,active.registry,hash);return response(request,env,{code:data.code,event:config.event,version:active.version,publication:active.registry});
