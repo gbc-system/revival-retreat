@@ -1,0 +1,118 @@
+/* Cloudflare Worker + D1. No browser/CDN dependencies. Never log request bodies or codes. */
+const te=new TextEncoder(),td=new TextDecoder();
+export const canonical=value=>JSON.stringify(value===null?null:Array.isArray(value)?value.map(x=>JSON.parse(canonical(x))):typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,JSON.parse(canonical(value[k]))])):value);
+export const normalizeName=s=>s.normalize('NFC').trim().replace(/\s+/g,' ').toLocaleLowerCase('en-US');
+const b64=bytes=>{let s='';for(const x of bytes)s+=String.fromCharCode(x);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')};
+const unb64=s=>{if(typeof s!=='string'||!/^[\w-]+$/.test(s))throw Error('encoding');return Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))};
+const ensure=(b,m='invalid')=>{if(!b)throw Error(m)};
+const sha=async text=>b64(new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode(text))));
+export async function secrets(env){ensure(/^[\w-]{43}$/.test(env.APP_SECRET||''),'configuration');const material=async label=>new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode(label+':'+env.APP_SECRET)));return {hmac:await crypto.subtle.importKey('raw',await material('RV-LOOKUP-HMAC'),{name:'HMAC',hash:'SHA-256'},false,['sign']),aes:await crypto.subtle.importKey('raw',await material('RV-LOOKUP-AES'),'AES-GCM',false,['encrypt','decrypt'])}}
+const mac=async(key,text)=>b64(new Uint8Array(await crypto.subtle.sign('HMAC',key,te.encode(text))));
+const lookup=async(key,event,name,last4)=>mac(key,canonical(['lookup',event,normalizeName(name),last4]));
+const aad=(event,registry,hash)=>te.encode(canonical(['RV-SERVER-1',event,registry,hash]));
+async function encrypt(key,value,additionalData){const iv=crypto.getRandomValues(new Uint8Array(12));return {iv:b64(iv),ciphertext:b64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData},key,te.encode(JSON.stringify(value)))))};}
+async function decrypt(key,row,event,registry,hash){const b=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(row.iv),additionalData:aad(event,registry,hash)},key,unb64(row.ciphertext));return JSON.parse(td.decode(b))}
+const generic='성명과 전화번호 뒤 4자리를 확인해 주세요.';
+function response(request,env,data,status=200){const origin=request.headers.get('Origin'),headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin','X-Content-Type-Options':'nosniff'};if(origin===env.APP_ORIGIN)headers['Access-Control-Allow-Origin']=origin;if(status===429)headers['Retry-After']='900';return new Response(JSON.stringify(data),{status,headers})}
+async function body(request,max){const n=Number(request.headers.get('Content-Length')||0);ensure(n<=max,'size');ensure((request.headers.get('Content-Type')||'').startsWith('application/json'),'type');const reader=request.body?.getReader();ensure(reader,'body');let chunks=[],size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max){await reader.cancel();throw Error('size')}chunks.push(value)}const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length}return JSON.parse(td.decode(bytes))}
+async function budget(db,key,max,seconds,now){const bucket=key+':'+Math.floor(now/seconds),expires=(Math.floor(now/seconds)+1)*seconds;const r=await db.prepare('INSERT INTO login_limits(bucket, attempts, expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts').bind(bucket,expires).first();return r.attempts<=max}
+async function verifyRegistration(packet,config){const p=packet?.payload;ensure(p&&typeof packet.signature==='string','signature');const k=await crypto.subtle.importKey('jwk',config.pub,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);ensure(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},k,unb64(packet.signature),te.encode('REVIVAL1:'+canonical(p))),'signature');ensure(p.event===config.event&&p.baseId===config.baseId,'event');ensure(Number.isSafeInteger(p.version)&&p.version>=1&&/^[\w-]{22}$/.test(p.registry),'version');ensure(Number.isSafeInteger(p.issuedAt)&&Math.abs(Date.now()-p.issuedAt)<20*60*1000,'expired');return p}
+async function register(request,env,config,keys,now){await cloudSchema(env.DB);const cloud=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();if(cloud?.publication_id)return response(request,env,{error:'현재는 서버 연동 관리 중입니다. 최신 관리자 화면의 참가자 화면 반영 버튼을 사용해 주세요.'},409);const packet=await body(request,90000);let p;try{p=await verifyRegistration(packet,config)}catch{return response(request,env,{error:'운영진 서명·행사·요청 시각을 확인해 주세요.'},403)}
+const active=await env.DB.prepare('SELECT * FROM login_active WHERE event=?').bind(config.event).first();if(active&&(p.version<active.version||active.base_id!==config.baseId))return response(request,env,{error:'이전 버전 등록을 차단했습니다.'},409);
+if(p.type==='part'){ensure(Number.isInteger(p.index)&&Number.isInteger(p.totalParts)&&p.totalParts>=1&&p.totalParts<=67&&p.index>=0&&p.index<p.totalParts,'part');ensure(Array.isArray(p.records)&&p.records.length>=1&&p.records.length<=30,'rows');if(active?.registry===p.registry)return response(request,env,{ok:true,already:true});const digest=await sha(canonical(p.records));ensure(digest===p.digest,'digest');const statements=[];statements.push(env.DB.prepare('DELETE FROM login_rows WHERE registry=? AND part=? AND NOT EXISTS(SELECT 1 FROM login_active WHERE registry=?)').bind(p.registry,p.index,p.registry));const seen=new Set();for(const r of p.records){ensure(typeof r.name==='string'&&r.name.trim()&&r.name.length<=80&&/^\d{4}$/.test(r.last4)&&/^RV1\.[\w-]{22}\.[\w-]{43}$/.test(r.code),'record');const hash=await lookup(keys.hmac,config.event,r.name,r.last4);ensure(!seen.has(hash),'duplicate');seen.add(hash);const box=await encrypt(keys.aes,{code:r.code},aad(config.event,p.registry,hash));statements.push(env.DB.prepare('INSERT INTO login_rows(registry,part,lookup_hash,locator,iv,ciphertext,created) SELECT ?,?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM login_active WHERE registry=?)').bind(p.registry,p.index,hash,r.code.split('.')[1],box.iv,box.ciphertext,now,p.registry))}statements.push(env.DB.prepare('INSERT INTO login_parts(registry,part,digest,total_parts,row_count,created) SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM login_active WHERE registry=?) ON CONFLICT(registry,part) DO UPDATE SET digest=excluded.digest,total_parts=excluded.total_parts,row_count=excluded.row_count,created=excluded.created').bind(p.registry,p.index,digest,p.totalParts,p.records.length,now,p.registry));await env.DB.batch(statements);return response(request,env,{ok:true,index:p.index,total:p.totalParts})}
+if(p.type==='commit'){ensure(Array.isArray(p.digests)&&p.digests.length>=1&&p.digests.length<=67&&p.digests.every(s=>/^[\w-]{43}$/.test(s))&&Number.isInteger(p.totalRows)&&p.totalRows>=1&&p.totalRows<=2000&&/^[\w-]{43}$/.test(p.dataDigest),'manifest');if(active&&p.version===active.version){if(active.digest!==p.dataDigest)return response(request,env,{error:'동일 버전에 다른 로그인 명단이 있습니다. 최신 운영 원본을 확인하세요.'},409);return response(request,env,{ok:true,version:active.version,already:true})}const all=await env.DB.prepare('SELECT * FROM login_parts WHERE registry=? ORDER BY part').bind(p.registry).all();ensure(all.results.length===p.digests.length,'incomplete');for(let i=0;i<p.digests.length;i++)ensure(all.results[i].part===i&&all.results[i].digest===p.digests[i]&&all.results[i].total_parts===p.digests.length,'manifest');const count=await env.DB.prepare('SELECT COUNT(*) AS count FROM login_rows WHERE registry=?').bind(p.registry).first();ensure(count.count===p.totalRows&&all.results.reduce((n,r)=>n+r.row_count,0)===p.totalRows,'count');const result=await env.DB.prepare('INSERT INTO login_active(event,base_id,version,registry,digest,updated) VALUES (?,?,?,?,?,?) ON CONFLICT(event) DO UPDATE SET version=excluded.version,registry=excluded.registry,digest=excluded.digest,updated=excluded.updated WHERE excluded.base_id=login_active.base_id AND excluded.version>login_active.version RETURNING version').bind(p.event,p.baseId,p.version,p.registry,p.dataDigest,now).first();if(!result)return response(request,env,{error:'다른 운영 원본에서 먼저 갱신했습니다. 현재 버전을 확인하세요.'},409);return response(request,env,{ok:true,version:p.version,people:p.totalRows})}
+return response(request,env,{error:'등록 형식 오류'},400)}
+// The administrator's password never leaves the browser. Cloud authentication uses a
+// separately salted PBKDF2 credential; the vault remains password-encrypted end to end.
+const cloudDDL=[
+ 'CREATE TABLE IF NOT EXISTS admin_vaults(event TEXT PRIMARY KEY,base_id TEXT NOT NULL,auth_salt TEXT NOT NULL,auth_hash TEXT NOT NULL,vault TEXT NOT NULL,revision INTEGER NOT NULL,version INTEGER NOT NULL,digest TEXT NOT NULL,last_request TEXT NOT NULL,publication_id TEXT,published_version INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL)',
+ 'CREATE TABLE IF NOT EXISTS cloud_bundles(id TEXT PRIMARY KEY,event TEXT NOT NULL,version INTEGER NOT NULL,bundle TEXT NOT NULL,digest TEXT NOT NULL,created INTEGER NOT NULL)',
+ 'CREATE INDEX IF NOT EXISTS cloud_bundles_event ON cloud_bundles(event,created)'
+];
+const cloudReady=new WeakMap();
+async function cloudSchema(db){if(!cloudReady.has(db))cloudReady.set(db,db.batch(cloudDDL.map(sql=>db.prepare(sql))).catch(e=>{cloudReady.delete(db);throw e}));await cloudReady.get(db)}
+const equal=(a,b)=>{if(typeof a!=='string'||typeof b!=='string'||a.length!==b.length)return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0};
+const cloudInfo=row=>({configured:!!row,revision:row?.revision||0,version:row?.version||0,salt:row?.auth_salt||null,publishedVersion:row?.published_version||0,publication:row?.publication_id||null});
+const validVault=v=>v?.format==='RV-VAULT-1'&&v.iterations===310000&&/^[\w-]{22}$/.test(v.salt||'')&&/^[\w-]{16}$/.test(v.iv||'')&&typeof v.data==='string'&&/^[\w-]+$/.test(v.data)&&v.data.length<1400000;
+async function adminPacket(packet,config,purpose){const p=packet?.payload;ensure(p&&p.purpose===purpose&&p.event===config.event&&p.baseId===config.baseId,'event');ensure(Number.isSafeInteger(p.issuedAt)&&Math.abs(Date.now()-p.issuedAt)<20*60000,'expired');const key=await crypto.subtle.importKey('jwk',config.pub,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);ensure(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},key,unb64(packet.signature),te.encode('REVIVAL1:'+canonical(p))),'signature');return p}
+async function adminAuth(p,row,keys){return !!row&&/^[\w-]{43}$/.test(p?.token||'')&&equal(await mac(keys.hmac,'admin:'+row.event+':'+p.token),row.auth_hash)}
+async function cloudRoute(request,env,config,keys,now,ipKey,path){
+ await cloudSchema(env.DB);
+ const p=await body(request,path==='/admin/publish'?4000000:1600000);
+ if(p.event!==config.event&&p.payload?.event!==config.event)return response(request,env,{error:'다른 수련회의 요청입니다.'},403);
+ const row=await env.DB.prepare('SELECT * FROM admin_vaults WHERE event=?').bind(config.event).first();
+ if(path==='/admin/info')return response(request,env,{...cloudInfo(row),event:config.event,baseId:config.baseId});
+ if(path==='/public'){
+  const id=p.publication||row?.publication_id;
+  if(!id||!/^[\w-]{22}$/.test(id))return response(request,env,{error:'아직 서버에 반영된 배정이 없습니다.'},404);
+  const published=await env.DB.prepare('SELECT bundle FROM cloud_bundles WHERE id=? AND event=?').bind(id,config.event).first();
+  if(!published)return response(request,env,{error:'배정 정보를 확인할 수 없습니다. 다시 로그인해 주세요.'},404);
+  const bundle=JSON.parse(published.bundle);let value;
+  if(p.kind==='config')value=bundle.config;
+  else if(p.kind==='latest')value=bundle.latest;
+  else if(p.kind==='person'&&/^[\w-]{22}$/.test(p.locator||''))value=bundle.people[p.locator];
+  if(!value)return response(request,env,{error:'요청한 배정 정보를 찾지 못했습니다.'},404);
+  return response(request,env,{publication:id,value});
+ }
+ if(path==='/admin/enroll'){
+  let q;try{q=await adminPacket(p,config,'cloud-enroll')}catch{return response(request,env,{error:'현재 운영 원본의 관리자 서명을 확인할 수 없습니다.'},403)}
+  if(row)return response(request,env,{error:'이미 서버에 연결되어 있습니다. 비밀번호로 로그인해 주세요.'},409);
+  ensure(/^[\w-]{22}$/.test(q.salt||'')&&/^[\w-]{43}$/.test(q.token||'')&&/^[\w-]{22}$/.test(q.requestId||'')&&validVault(q.vault)&&Number.isSafeInteger(q.version)&&q.version>=1,'vault');
+  const active=await env.DB.prepare('SELECT version,base_id FROM login_active WHERE event=?').bind(config.event).first();
+  if(active&&(q.version<active.version||active.base_id!==config.baseId))return response(request,env,{error:'최신 운영 백업을 복원한 뒤 서버에 연결해 주세요.'},409);
+  const result=await env.DB.prepare('INSERT INTO admin_vaults(event,base_id,auth_salt,auth_hash,vault,revision,version,digest,last_request,updated) VALUES (?,?,?,?,?,1,?,?,?,?) ON CONFLICT(event) DO NOTHING RETURNING revision').bind(config.event,config.baseId,q.salt,await mac(keys.hmac,'admin:'+config.event+':'+q.token),JSON.stringify(q.vault),q.version,await sha(canonical(q.vault)),q.requestId,now).first();
+  if(!result)return response(request,env,{error:'다른 기기에서 먼저 연결했습니다. 다시 로그인해 주세요.'},409);
+  return response(request,env,{ok:true,revision:1,version:q.version,publishedVersion:0});
+ }
+ if(path==='/admin/login'&&!await budget(env.DB,'admin-login:'+ipKey,20,900,now))return response(request,env,{error:'로그인 시도가 많습니다. 15분 뒤 다시 시도해 주세요.'},429);
+ if(!await adminAuth(p,row,keys))return response(request,env,{error:'관리자 비밀번호를 확인해 주세요.'},401);
+ if(path==='/admin/login')return response(request,env,{...cloudInfo(row),vault:JSON.parse(row.vault),digest:row.digest});
+ if(!Number.isSafeInteger(p.expectedRevision)||p.expectedRevision<1)return response(request,env,{error:'다시 로그인해 최신 자료를 불러오세요.'},409);
+ if(path==='/admin/save'){
+  ensure(validVault(p.vault)&&Number.isSafeInteger(p.version)&&p.version>=1&&/^[\w-]{22}$/.test(p.requestId||''),'vault');
+  const digest=await sha(canonical(p.vault));
+  if(row.last_request===p.requestId&&row.digest===digest)return response(request,env,{ok:true,...cloudInfo(row)});
+  if(p.version<row.version)return response(request,env,{error:'이전 버전으로 덮어쓸 수 없습니다. 다시 로그인해 주세요.'},409);
+  const saved=await env.DB.prepare('UPDATE admin_vaults SET vault=?,revision=revision+1,version=?,digest=?,last_request=?,updated=? WHERE event=? AND revision=? RETURNING revision').bind(JSON.stringify(p.vault),p.version,digest,p.requestId,now,config.event,p.expectedRevision).first();
+  if(!saved)return response(request,env,{error:'다른 노트북에서 먼저 수정했습니다. 다시 로그인해 최신 자료를 확인해 주세요.'},409);
+  return response(request,env,{ok:true,revision:saved.revision,version:p.version,publishedVersion:row.published_version,publication:row.publication_id});
+ }
+ if(path==='/admin/publish'){
+  let q;try{q=await adminPacket(p.packet,config,'cloud-publish')}catch{return response(request,env,{error:'반영 요청의 관리자 서명을 확인할 수 없습니다.'},403)}
+  ensure(/^[\w-]{22}$/.test(q.id||'')&&Number.isSafeInteger(q.version)&&q.version>=1&&Array.isArray(q.records)&&q.records.length>=1&&q.records.length<=2000&&validVault(q.vault),'publish');
+  const bundle=q.bundle;ensure(bundle?.config?.event===config.event&&bundle.config.baseId===config.baseId&&bundle.config.pub.x===config.pub.x&&bundle.config.pub.y===config.pub.y&&bundle.config.login?.endpoint===new URL(request.url).origin&&bundle.config.login?.mode==='name-last4'&&bundle.config.cloud?.enabled===true,'config');
+  ensure(bundle.latest?.p&&bundle.latest?.s&&bundle.people&&Object.keys(bundle.people).length<=2000,'bundle');
+  const json=JSON.stringify(bundle);ensure(te.encode(json).length<1800000,'size');
+  const existing=await env.DB.prepare('SELECT digest FROM cloud_bundles WHERE id=? AND event=?').bind(q.id,config.event).first();
+  const digest=await sha(canonical(q));
+  if(existing){if(existing.digest===digest)return response(request,env,{ok:true,...cloudInfo(row),already:true});return response(request,env,{error:'같은 반영 요청의 내용이 달라졌습니다.'},409)}
+  if(row.revision!==p.expectedRevision||row.version!==q.version)return response(request,env,{error:'서버의 운영 자료가 변경되었습니다. 다시 로그인한 뒤 반영해 주세요.'},409);
+  const active=await env.DB.prepare('SELECT version,base_id FROM login_active WHERE event=?').bind(config.event).first();
+  if(active&&(active.version>q.version||active.base_id!==config.baseId))return response(request,env,{error:'더 최신 버전의 로그인 명단이 있습니다.'},409);
+  const statements=[],lookups=new Set(),locators=new Set();
+  statements.push(env.DB.prepare('UPDATE admin_vaults SET vault=?,digest=?,revision=revision+1,publication_id=?,published_version=?,last_request=?,updated=? WHERE event=? AND revision=? AND version=?').bind(JSON.stringify(q.vault),await sha(canonical(q.vault)),q.id,q.version,q.id,now,config.event,p.expectedRevision,q.version));
+  const guard='EXISTS(SELECT 1 FROM admin_vaults WHERE event=? AND revision=? AND publication_id=?)',guardValues=[config.event,p.expectedRevision+1,q.id];
+  statements.push(env.DB.prepare('INSERT INTO cloud_bundles(id,event,version,bundle,digest,created) SELECT ?,?,?,?,?,? WHERE '+guard).bind(q.id,config.event,q.version,json,digest,now,...guardValues));
+  for(const r of q.records){
+   ensure(typeof r.name==='string'&&r.name.trim()&&r.name.length<=80&&/^\d{4}$/.test(r.last4)&&/^RV1\.[\w-]{22}\.[\w-]{43}$/.test(r.code),'record');
+   const locator=r.code.split('.')[1],hash=await lookup(keys.hmac,config.event,r.name,r.last4);
+   ensure(!lookups.has(hash)&&!locators.has(locator)&&bundle.people[locator]?.p&&bundle.people[locator]?.s,'duplicate');lookups.add(hash);locators.add(locator);
+   const box=await encrypt(keys.aes,{code:r.code},aad(config.event,q.id,hash));
+   statements.push(env.DB.prepare('INSERT INTO login_rows(registry,part,lookup_hash,locator,iv,ciphertext,created) SELECT ?,0,?,?,?,?,? WHERE '+guard).bind(q.id,hash,locator,box.iv,box.ciphertext,now,...guardValues));
+  }
+  const directoryDigest=await sha(canonical(q.records));
+  statements.push(env.DB.prepare('INSERT INTO login_active(event,base_id,version,registry,digest,updated) SELECT ?,?,?,?,?,? WHERE '+guard+' ON CONFLICT(event) DO UPDATE SET base_id=excluded.base_id,version=excluded.version,registry=excluded.registry,digest=excluded.digest,updated=excluded.updated').bind(config.event,config.baseId,q.version,q.id,directoryDigest,now,...guardValues));
+  const results=await env.DB.batch(statements);
+  if(!results[0].meta?.changes)return response(request,env,{error:'다른 노트북에서 먼저 수정했습니다. 다시 로그인해 주세요.'},409);
+  return response(request,env,{ok:true,revision:p.expectedRevision+1,version:q.version,publishedVersion:q.version,publication:q.id});
+ }
+ return response(request,env,{error:'Not found'},404);
+}
+export default {
+ async fetch(request,env,ctx){try{const url=new URL(request.url);if(request.headers.get('Origin')!==env.APP_ORIGIN)return response(request,env,{error:'허용되지 않은 출처'},403);if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':env.APP_ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'3600','Vary':'Origin'}});if(request.method!=='POST'||!['/login','/registry','/admin/info','/admin/enroll','/admin/login','/admin/save','/admin/publish','/public'].includes(url.pathname))return response(request,env,{error:'Not found'},404);const config=JSON.parse(env.PUBLIC_CONFIG||'null');ensure(config?.schema===1&&config.pub&&!config.pub.d&&config.event&&config.baseId&&env.DB,'configuration');const keys=await secrets(env),now=Math.floor(Date.now()/1000);const ip=request.headers.get('CF-Connecting-IP');ensure(ip,'configuration');const ipKey=await mac(keys.hmac,'ip:'+ip);if(!await budget(env.DB,'ip:'+ipKey,url.pathname==='/registry'?120:400,900,now))return response(request,env,{error:'조회 시도가 많습니다. 잠시 후 다시 시도해 주세요.'},429);
+ if(url.pathname.startsWith('/admin/')||url.pathname==='/public')return await cloudRoute(request,env,config,keys,now,ipKey,url.pathname);
+ if(url.pathname==='/registry')return await register(request,env,config,keys,now);
+ const p=await body(request,2048);if(p.event!==config.event||typeof p.name!=='string'||!p.name.trim()||p.name.length>80||typeof p.last4!=='string'||!/^\d{4}$/.test(p.last4))return response(request,env,{error:generic},401);const nameKey=await mac(keys.hmac,'name:'+config.event+':'+normalizeName(p.name));if(!await budget(env.DB,'name:'+nameKey,10,900,now))return response(request,env,{error:'조회 시도가 많습니다. 15분 뒤 다시 시도해 주세요.'},429);const active=await env.DB.prepare('SELECT * FROM login_active WHERE event=?').bind(config.event).first();if(!active)return response(request,env,{error:'운영진이 로그인 명단을 등록 중입니다.'},503);const hash=await lookup(keys.hmac,config.event,p.name,p.last4),row=await env.DB.prepare('SELECT iv,ciphertext FROM login_rows WHERE registry=? AND lookup_hash=?').bind(active.registry,hash).first();if(!row)return response(request,env,{error:generic},401);const data=await decrypt(keys.aes,row,config.event,active.registry,hash);return response(request,env,{code:data.code,event:config.event,version:active.version,publication:active.registry});
+ }catch(e){const configError=e.message==='configuration';return response(request,env,{error:configError?'로그인 서버 설정을 완료해 주세요.':'요청을 처리하지 못했습니다. 입력 또는 서버 상태를 확인해 주세요.'},configError?503:400)}},
+ async scheduled(event,env){const cutoff=Math.floor(Date.now()/1000)-86400;await env.DB.batch([env.DB.prepare('DELETE FROM login_limits WHERE expires<?').bind(cutoff),env.DB.prepare('DELETE FROM login_rows WHERE created<? AND registry NOT IN(SELECT registry FROM login_active)').bind(cutoff),env.DB.prepare('DELETE FROM login_parts WHERE created<? AND registry NOT IN(SELECT registry FROM login_active)').bind(cutoff)])}
+};
