@@ -1,0 +1,31 @@
+{
+  "repository": "https://github.com/gbc-system/revival-retreat",
+  "baselineCommit": "65b2bcb497ac4d04fb0397af61496ec70a4046eb",
+  "newPrivateDataFiles": [],
+  "allPublishedFilesIdenticalToAlreadyPublicGitHubSource": true,
+  "publishedFilesChecked": 12,
+  "siteChangedFiles": [
+    "admin.html",
+    "index.html",
+    "js/prayer-admin.js",
+    "js/prayer.js",
+    "js/ui.js",
+    "precache.json",
+    "style.css",
+    "sw.js"
+  ],
+  "loginServerChangedFiles": [
+    "worker.mjs"
+  ],
+  "rollbackSiteIdenticalToPublicSource": true,
+  "rollbackWorkerIdenticalToPublicSource": true,
+  "sourceFilesContainOnlyImplementationAndUIChanges": true,
+  "originalPublicSiteSHA256": "227aebcc451411371488e2853d20bf9a784b52936e9434ed86df9e4532c614f3",
+  "originalPublicWorkerSHA256": "0207db14c1029746825017454c9433b7772c36894fedb853b1df81e7645c83a9",
+  "uploadSHA256": {
+    "prayer-sharing-rollback.zip": "e0469046c5b8919b840489407e89e1394c800760a95d17f0893a5b1c35576c70",
+    "worker.js": "73ba317c1a22d67f1c2a5d71577acf1571524b2d90ea9993b6c9cba96adf15bb",
+    "login-server.zip": "6563d341386c06ec568e089ef2fb7ff24bc9fc83442ab46a2ebd2b3f0e01d3a1",
+    "site.zip": "d0731980ba79c36a7a0ac3024f6016e4b1d086b16bf7e37aee7da7f7a6ee60a3"
+  }
+}
