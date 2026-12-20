@@ -149,21 +149,19 @@ async function cloudRoute(request,env,config,keys,now,ipKey,path){
 // never a group or identity supplied by the browser.
 async function prayerUnzip(bytes){return JSON.parse(await new Response(new Response(bytes).body.pipeThrough(new DecompressionStream('gzip'))).text())}
 async function prayerOpen(box,key,aadText){const k=await crypto.subtle.importKey('raw',unb64(key),'AES-GCM',false,['decrypt']);const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(box[0]),additionalData:te.encode(aadText)},k,unb64(box[1]));return prayerUnzip(bytes)}
-async function prayerIdentity(db,config,code){
+async function prayerIdentity(db,config,code,context=null){
  ensure(/^RV1\.[\w-]{22}\.[\w-]{43}$/.test(code||''),'prayer-auth');
  const [,locator,key]=code.split('.');
- const active=await db.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
- ensure(active?.publication_id,'prayer-auth');
- const row=await db.prepare('SELECT bundle FROM cloud_bundles WHERE id=? AND event=?').bind(active.publication_id,config.event).first();ensure(row,'prayer-auth');
- const bundle=JSON.parse(row.bundle),baseline=bundle.people?.[locator];ensure(baseline,'prayer-auth');
+ if(!context){const active=await db.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();ensure(active?.publication_id,'prayer-auth');const row=await db.prepare('SELECT bundle FROM cloud_bundles WHERE id=? AND event=?').bind(active.publication_id,config.event).first();ensure(row,'prayer-auth');const bundle=JSON.parse(row.bundle);context={publication:active.publication_id,bundle,latest:await prayerUnzip(unb64(bundle.latest.p))}}
+ const {bundle,latest}=context,baseline=bundle.people?.[locator];ensure(baseline,'prayer-auth');
  const base=await prayerUnzip(unb64(baseline.p));
  ensure(base.event===config.event&&base.baseId===config.baseId&&base.locator===locator,'prayer-auth');
  const initial=await prayerOpen(base.box,key,config.event+':'+config.baseId+':baseline:'+locator);
- const latest=await prayerUnzip(unb64(bundle.latest.p));ensure(latest.event===config.event&&latest.baseId===config.baseId,'prayer-auth');
+ ensure(latest.event===config.event&&latest.baseId===config.baseId,'prayer-auth');
  const priv=Object.hasOwn(latest.entries,locator)?await prayerOpen(latest.entries[locator],key,config.event+':'+config.baseId+':'+latest.version+':'+locator):initial.private;
  ensure(priv.id===initial.private.id&&!priv.cancelled&&typeof priv.group==='string'&&priv.group&&typeof priv.name==='string','prayer-auth');
  const release=latest.release||initial.release||bundle.config.release;
- return {locator,group:priv.group,name:priv.name,publication:active.publication_id,released:release?.mode!=='scheduled'||Date.now()>=Date.parse(release.at)};
+ return {locator,group:priv.group,name:priv.name,publication:context.publication,released:release?.mode!=='scheduled'||Date.now()>=Date.parse(release.at),context};
 }
 async function prayerEnabled(db,event){const row=await db.prepare('SELECT enabled FROM prayer_features WHERE event=?').bind(event).first();return row?row.enabled===1:true}
 const prayerAAD=(event,locator)=>te.encode(canonical(['RV-PRAYER-1',event,locator]));
@@ -188,11 +186,28 @@ async function prayerRoute(request,env,config,keys,now){
    row=await env.DB.prepare('SELECT * FROM prayer_notes WHERE event=? AND locator=?').bind(config.event,who.locator).first();
   }
  }else if(p.action!=='read')return response(request,env,{error:'기도제목 요청 형식을 확인해 주세요.'},400);
- // A roster publication invalidates all previous group bindings. Each author
- // must authenticate in the new publication before their note is listed again.
+ // The author can rebind their own shared note after a group move. Other authors
+ // in the same group are checked against the current directory below.
  if(enabled&&row?.shared&&(row.publication!==who.publication||row.group_id!==who.group))await env.DB.prepare('UPDATE prayer_notes SET group_id=?,publication=? WHERE event=? AND locator=? AND revision=?').bind(who.group,who.publication,config.event,who.locator,row.revision).run();
  const rows=[];
- if(enabled&&who.released){const result=await env.DB.prepare('SELECT * FROM prayer_notes WHERE event=? AND group_id=? AND publication=? AND shared=1 AND locator<>? ORDER BY updated DESC LIMIT 2000').bind(config.event,who.group,who.publication,who.locator).all();for(const item of result.results){const value=await prayerValue(item,keys,config.event);rows.push({name:value.name,text:value.text,updated:value.updated})}}
+ if(enabled&&who.released){
+  // Only current directory members are candidates. A stale publication binding
+  // alone does not hide a note: authenticate its author against the current,
+  // server-selected publication before carrying an unchanged-group binding over.
+  const result=await env.DB.prepare('SELECT n.*,l.lookup_hash AS current_lookup_hash,l.iv AS current_login_iv,l.ciphertext AS current_login_ciphertext FROM prayer_notes n JOIN login_rows l ON l.registry=? AND l.locator=n.locator WHERE n.event=? AND n.group_id=? AND n.shared=1 AND n.locator<>? ORDER BY n.updated DESC LIMIT 2000').bind(who.publication,config.event,who.group,who.locator).all();
+  for(const item of result.results){
+   if(item.publication!==who.publication){
+    let author;try{const login=await decrypt(keys.aes,{iv:item.current_login_iv,ciphertext:item.current_login_ciphertext},config.event,who.publication,item.current_lookup_hash);author=await prayerIdentity(env.DB,config,login.code,who.context)}catch{continue}
+    if(author.locator!==item.locator||author.group!==who.group)continue;
+    const linked=await env.DB.prepare('UPDATE prayer_notes SET publication=? WHERE event=? AND locator=? AND revision=? AND shared=1 AND group_id=? AND publication=? AND EXISTS(SELECT 1 FROM admin_vaults WHERE event=? AND publication_id=?)').bind(who.publication,config.event,item.locator,item.revision,who.group,item.publication,config.event,who.publication).run();
+    if(!linked.meta?.changes)continue;
+   }
+   const value=await prayerValue(item,keys,config.event);rows.push({name:value.name,text:value.text,updated:value.updated});
+  }
+ }
+ // Do not return a list evaluated against a publication replaced mid-request.
+ const activeNow=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
+ if(activeNow?.publication_id!==who.publication)return response(request,env,{error:'배정 정보가 갱신되었습니다. 최신 배정을 확인한 뒤 기도제목을 다시 확인해 주세요.'},409);
  return response(request,env,{enabled,released:who.released,group:who.group,publication:who.publication,own:enabled?await prayerValue(row,keys,config.event):null,rows,checkedAt:now});
 }
 
