@@ -223,12 +223,15 @@ async function managePastors(request,env,config,keys,now,p){
   const result=await env.DB.prepare('SELECT username,name,enabled,revision,updated FROM pastor_accounts WHERE event=? ORDER BY updated DESC LIMIT 50').bind(config.event).all();
   return response(request,env,{accounts:result.results.map(r=>({...r,enabled:r.enabled===1}))});
  }
- if(!pastorUsername(p.username))return response(request,env,{error:'아이디는 영문 소문자·숫자·밑줄·하이픈 3~40자로 입력하세요.'},400);
+ if(p.action==='create'&&!p.username)p.username='pastor_'+b64(crypto.getRandomValues(new Uint8Array(12))).toLowerCase();
+ if(!pastorUsername(p.username))return response(request,env,{error:'계정 정보를 확인하세요.'},400);
  if(p.action==='create'){
   if(typeof p.name!=='string'||!p.name.trim()||p.name.trim().length>80||!/^[\w-]{22}$/.test(p.salt||'')||!/^[\w-]{43}$/.test(p.credential||''))return response(request,env,{error:'목회자 이름과 로그인 정보를 확인하세요.'},400);
+  const name=p.name.normalize('NFC').trim().replace(/\s+/g,' '),all=await env.DB.prepare('SELECT name,enabled FROM pastor_accounts WHERE event=? LIMIT 50').bind(config.event).all();
+  if(all.results.some(a=>a.enabled===1&&normalizeName(a.name)===normalizeName(name)))return response(request,env,{error:'같은 성명으로 사용 중인 목회자 계정이 있습니다. 기존 계정을 확인하거나 구분할 수 있는 성명으로 등록하세요.'},409);
   const old=await env.DB.prepare('SELECT username FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
-  if(old)return response(request,env,{error:'이미 등록된 아이디입니다. 다른 아이디를 사용하세요.'},409);
-  const saved=await env.DB.prepare('INSERT INTO pastor_accounts(event,username,name,salt,auth_hash,enabled,revision,updated) SELECT ?,?,?,?,?,1,1,? WHERE (SELECT COUNT(*) FROM pastor_accounts WHERE event=?)<50 ON CONFLICT(event,username) DO NOTHING RETURNING username').bind(config.event,p.username,p.name.trim(),p.salt,await pastorHash(keys,config.event,p.username,p.credential),now,config.event).first();
+  if(old)return response(request,env,{error:'계정이 이미 등록되었습니다. 목록을 다시 확인하세요.'},409);
+  const saved=await env.DB.prepare('INSERT INTO pastor_accounts(event,username,name,salt,auth_hash,enabled,revision,updated) SELECT ?,?,?,?,?,1,1,? WHERE (SELECT COUNT(*) FROM pastor_accounts WHERE event=?)<50 AND NOT EXISTS(SELECT 1 FROM pastor_accounts WHERE event=? AND name=? COLLATE NOCASE AND enabled=1) ON CONFLICT(event,username) DO NOTHING RETURNING username').bind(config.event,p.username,name,p.salt,await pastorHash(keys,config.event,p.username,p.credential),now,config.event,config.event,name).first();
   if(!saved)return response(request,env,{error:'등록 한도 또는 다른 운영진의 변경을 확인하세요. 목록을 다시 불러와 주세요.'},409);
   return response(request,env,{ok:true,username:saved.username});
  }
@@ -241,12 +244,16 @@ async function managePastors(request,env,config,keys,now,p){
 async function pastorRoute(request,env,config,keys,now,ipKey,path){
  await cloudSchema(env.DB);const p=await body(request,5000);
  if(p.event!==config.event)return response(request,env,{error:'다른 수련회의 요청입니다.'},403);
- if(!pastorUsername(p.username))return response(request,env,{error:'아이디와 비밀번호를 확인해 주세요.'},401);
+ const byName=typeof p.name==='string'&&p.name.trim().length>0&&p.name.length<=80;
+ if(!byName&&!pastorUsername(p.username))return response(request,env,{error:'성명과 비밀번호를 확인해 주세요.'},401);
  const login=path!=='/pastor/read';
  if(!await budget(env.DB,(login?'pastor-login:':'pastor-read:')+ipKey,login?80:2000,900,now))return response(request,env,{error:'접속 시도가 많습니다. 잠시 후 다시 시도해 주세요.'},429);
- const account=await env.DB.prepare('SELECT * FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
- if(path==='/pastor/info')return response(request,env,{event:config.event,salt:account?.enabled?account.salt:(await mac(keys.hmac,'pastor-info:'+config.event+':'+p.username)).slice(0,22)});
- if(!account?.enabled||!/^[\w-]{43}$/.test(p.credential||'')||!equal(await pastorHash(keys,config.event,p.username,p.credential),account.auth_hash))return response(request,env,{error:'아이디와 비밀번호를 확인하거나 운영진에게 계정 상태를 문의해 주세요.'},401);
+ let account;
+ if(byName){const candidates=await env.DB.prepare('SELECT * FROM pastor_accounts WHERE event=? AND enabled=1 LIMIT 50').bind(config.event).all(),matches=candidates.results.filter(a=>normalizeName(a.name)===normalizeName(p.name));if(matches.length===1)account=matches[0];}
+ else account=await env.DB.prepare('SELECT * FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
+ if(path==='/pastor/login'&&!await budget(env.DB,'pastor-name:'+config.event+':'+await mac(keys.hmac,byName?normalizeName(p.name):p.username),10,900,now))return response(request,env,{error:'로그인 시도가 많습니다. 15분 후 다시 시도해 주세요.'},429);
+ if(path==='/pastor/info')return response(request,env,{event:config.event,salt:account?.enabled?account.salt:(await mac(keys.hmac,'pastor-info:'+config.event+':'+(byName?normalizeName(p.name):p.username))).slice(0,22)});
+ if(!account?.enabled||!/^[\w-]{43}$/.test(p.credential||'')||!equal(await pastorHash(keys,config.event,account.username,p.credential),account.auth_hash))return response(request,env,{error:'성명과 비밀번호를 확인하거나 운영진에게 계정 상태를 문의해 주세요.'},401);
  if(path==='/pastor/login')return response(request,env,{ok:true,name:account.name,username:account.username});
  if(path!=='/pastor/read')return response(request,env,{error:'Not found'},404);
  if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],enabled:false,unassigned:0,checkedAt:now});
@@ -266,7 +273,7 @@ async function pastorRoute(request,env,config,keys,now,ipKey,path){
   rows.push({name:author.name,group:author.groupName,department:author.department,text:value.text,updated:value.updated});
  }
  // Recheck revocation, sharing and publication after the async scan.
- const current=await env.DB.prepare('SELECT enabled,revision FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
+ const current=await env.DB.prepare('SELECT enabled,revision FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,account.username).first();
  if(!current?.enabled||current.revision!==account.revision)return response(request,env,{error:'목회자 조회 권한이 중지되었습니다. 다시 로그인해 주세요.'},401);
  const newest=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
  if(newest?.publication_id!==active.publication_id)return response(request,env,{error:'명단이 갱신되었습니다. 다시 확인해 주세요.'},409);
