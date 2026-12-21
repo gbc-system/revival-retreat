@@ -25,6 +25,7 @@ return response(request,env,{error:'등록 형식 오류'},400)}
 // The administrator's password never leaves the browser. Cloud authentication uses a
 // separately salted PBKDF2 credential; the vault remains password-encrypted end to end.
 const cloudDDL=[
+ 'CREATE TABLE IF NOT EXISTS pastor_accounts(event TEXT NOT NULL,username TEXT NOT NULL,name TEXT NOT NULL,salt TEXT NOT NULL,auth_hash TEXT NOT NULL,enabled INTEGER NOT NULL,revision INTEGER NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(event,username))',
  'CREATE TABLE IF NOT EXISTS prayer_features(event TEXT PRIMARY KEY,enabled INTEGER NOT NULL,updated INTEGER NOT NULL)',
  'CREATE TABLE IF NOT EXISTS prayer_notes(event TEXT NOT NULL,locator TEXT NOT NULL,group_id TEXT NOT NULL,publication TEXT NOT NULL,revision INTEGER NOT NULL,shared INTEGER NOT NULL,iv TEXT NOT NULL,ciphertext TEXT NOT NULL,updated INTEGER NOT NULL,change_id TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(event,locator))',
  'CREATE INDEX IF NOT EXISTS prayer_group ON prayer_notes(event,group_id,publication,shared)',
@@ -78,6 +79,7 @@ async function cloudRoute(request,env,config,keys,now,ipKey,path){
  if(path==='/admin/login'&&!await budget(env.DB,'admin-login:'+ipKey,20,900,now))return response(request,env,{error:'로그인 시도가 많습니다. 15분 뒤 다시 시도해 주세요.'},429);
  if(!await adminAuth(p,row,keys))return response(request,env,{error:'관리자 비밀번호를 확인해 주세요.'},401);
  if(path==='/admin/login')return response(request,env,{...cloudInfo(row),vault:JSON.parse(row.vault),digest:row.digest});
+ if(path==='/admin/pastors')return managePastors(request,env,config,keys,now,p);
  if(path==='/admin/prayer-feature'){
   const old=await prayerEnabled(env.DB,config.event);
   if(p.action==='read')return response(request,env,{enabled:old});
@@ -161,11 +163,12 @@ async function prayerIdentity(db,config,code,context=null){
  const priv=Object.hasOwn(latest.entries,locator)?await prayerOpen(latest.entries[locator],key,config.event+':'+config.baseId+':'+latest.version+':'+locator):initial.private;
  ensure(priv.id===initial.private.id&&!priv.cancelled&&typeof priv.group==='string'&&priv.group&&typeof priv.name==='string','prayer-auth');
  const release=latest.release||initial.release||bundle.config.release;
- return {locator,group:priv.group,name:priv.name,publication:context.publication,released:release?.mode!=='scheduled'||Date.now()>=Date.parse(release.at),context};
+ const groupPatch=latest.resourcePatch?.groups||{},groupInfo=Object.hasOwn(groupPatch,priv.group)?groupPatch[priv.group]:initial.resources?.groups?.[priv.group];
+ return {locator,group:priv.group,groupName:groupInfo?.name||priv.group,department:priv.department||'',name:priv.name,publication:context.publication,released:release?.mode!=='scheduled'||Date.now()>=Date.parse(release.at),context};
 }
 async function prayerEnabled(db,event){const row=await db.prepare('SELECT enabled FROM prayer_features WHERE event=?').bind(event).first();return row?row.enabled===1:true}
 const prayerAAD=(event,locator)=>te.encode(canonical(['RV-PRAYER-1',event,locator]));
-async function prayerValue(row,keys,event){if(!row)return {revision:0,visibility:'private',text:'',updated:0};let value={text:''};if(row.shared&&row.iv&&row.ciphertext){const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(row.iv),additionalData:prayerAAD(event,row.locator)},keys.aes,unb64(row.ciphertext));value=JSON.parse(td.decode(bytes))}return {revision:row.revision,visibility:row.shared?'group':'private',text:value.text||'',name:value.name||'',updated:row.updated}}
+async function prayerValue(row,keys,event){if(!row)return {revision:0,visibility:'private',text:'',updated:0};let value={text:''};if(row.shared&&row.iv&&row.ciphertext){const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(row.iv),additionalData:prayerAAD(event,row.locator)},keys.aes,unb64(row.ciphertext));value=JSON.parse(td.decode(bytes))}return {revision:row.revision,visibility:row.shared?'group':'private',text:value.text||'',name:value.name||'',pastorConsent:row.shared===1&&value.pastorConsent===true&&value.consentVersion===1,updated:row.updated}}
 async function prayerRoute(request,env,config,keys,now){
  await cloudSchema(env.DB);const p=await body(request,12000);
  if(p.event!==config.event)return response(request,env,{error:'다른 수련회의 요청입니다.'},403);
@@ -176,11 +179,12 @@ async function prayerRoute(request,env,config,keys,now){
  if(p.action==='save'){
   if(!enabled)return response(request,env,{error:'관리자가 공유 기능을 껐습니다. 기도제목은 이 기기에 보관됩니다.',disabled:true},409);
   if(!['private','group'].includes(p.visibility)||typeof p.text!=='string'||p.text.length>1000||(p.visibility==='group'&&!p.text.trim())||!Number.isSafeInteger(p.revision)||p.revision<0||!/^[\w-]{22}$/.test(p.changeId||''))return response(request,env,{error:'기도제목과 공유 설정을 확인해 주세요.'},400);
-  const digest=await sha(canonical([p.visibility,p.visibility==='group'?p.text.trim():'']));
+  const pastorConsent=p.visibility==='group'&&p.pastorConsent===true;
+  const digest=await sha(canonical([p.visibility,p.visibility==='group'?p.text.trim():'',pastorConsent]));
   const retry=row?.change_id===p.changeId&&row.digest===digest;
   if(!retry){
    if((row?.revision||0)!==p.revision)return response(request,env,{error:'다른 기기에서 기도제목이 수정되었습니다.',conflict:true,own:await prayerValue(row,keys,config.event)},409);
-   const box=p.visibility==='group'?await encrypt(keys.aes,{text:p.text.trim(),name:who.name},prayerAAD(config.event,who.locator)):{iv:'',ciphertext:''};
+   const box=p.visibility==='group'?await encrypt(keys.aes,{text:p.text.trim(),name:who.name,pastorConsent,consentVersion:pastorConsent?1:0},prayerAAD(config.event,who.locator)):{iv:'',ciphertext:''};
    const saved=await env.DB.prepare('INSERT INTO prayer_notes(event,locator,group_id,publication,revision,shared,iv,ciphertext,updated,change_id,digest) VALUES (?,?,?,?,1,?,?,?,?,?,?) ON CONFLICT(event,locator) DO UPDATE SET group_id=excluded.group_id,publication=excluded.publication,revision=prayer_notes.revision+1,shared=excluded.shared,iv=excluded.iv,ciphertext=excluded.ciphertext,updated=excluded.updated,change_id=excluded.change_id,digest=excluded.digest WHERE prayer_notes.revision=? RETURNING revision').bind(config.event,who.locator,who.group,who.publication,p.visibility==='group'?1:0,box.iv,box.ciphertext,now,p.changeId,digest,p.revision).first();
    if(!saved){row=await env.DB.prepare('SELECT * FROM prayer_notes WHERE event=? AND locator=?').bind(config.event,who.locator).first();return response(request,env,{error:'다른 기기에서 기도제목이 수정되었습니다.',conflict:true,own:await prayerValue(row,keys,config.event)},409)}
    row=await env.DB.prepare('SELECT * FROM prayer_notes WHERE event=? AND locator=?').bind(config.event,who.locator).first();
@@ -211,8 +215,68 @@ async function prayerRoute(request,env,config,keys,now){
  return response(request,env,{enabled,released:who.released,group:who.group,publication:who.publication,own:enabled?await prayerValue(row,keys,config.event):null,rows,checkedAt:now});
 }
 
+// Pastor credentials grant read-only access to explicitly consented reflections.
+const pastorUsername=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9_-]{2,39}$/.test(v);
+const pastorHash=(keys,event,username,token)=>mac(keys.hmac,canonical(['RV-PASTOR-AUTH-1',event,username,token]));
+async function managePastors(request,env,config,keys,now,p){
+ if(p.action==='list'){
+  const result=await env.DB.prepare('SELECT username,name,enabled,revision,updated FROM pastor_accounts WHERE event=? ORDER BY updated DESC LIMIT 50').bind(config.event).all();
+  return response(request,env,{accounts:result.results.map(r=>({...r,enabled:r.enabled===1}))});
+ }
+ if(!pastorUsername(p.username))return response(request,env,{error:'아이디는 영문 소문자·숫자·밑줄·하이픈 3~40자로 입력하세요.'},400);
+ if(p.action==='create'){
+  if(typeof p.name!=='string'||!p.name.trim()||p.name.trim().length>80||!/^[\w-]{22}$/.test(p.salt||'')||!/^[\w-]{43}$/.test(p.credential||''))return response(request,env,{error:'목회자 이름과 로그인 정보를 확인하세요.'},400);
+  const old=await env.DB.prepare('SELECT username FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
+  if(old)return response(request,env,{error:'이미 등록된 아이디입니다. 다른 아이디를 사용하세요.'},409);
+  const saved=await env.DB.prepare('INSERT INTO pastor_accounts(event,username,name,salt,auth_hash,enabled,revision,updated) SELECT ?,?,?,?,?,1,1,? WHERE (SELECT COUNT(*) FROM pastor_accounts WHERE event=?)<50 ON CONFLICT(event,username) DO NOTHING RETURNING username').bind(config.event,p.username,p.name.trim(),p.salt,await pastorHash(keys,config.event,p.username,p.credential),now,config.event).first();
+  if(!saved)return response(request,env,{error:'등록 한도 또는 다른 운영진의 변경을 확인하세요. 목록을 다시 불러와 주세요.'},409);
+  return response(request,env,{ok:true,username:saved.username});
+ }
+ if(p.action==='revoke'&&Number.isSafeInteger(p.revision)&&p.revision>=1){
+  const saved=await env.DB.prepare('UPDATE pastor_accounts SET enabled=0,revision=revision+1,updated=? WHERE event=? AND username=? AND revision=? AND enabled=1 RETURNING username').bind(now,config.event,p.username,p.revision).first();
+  return response(request,env,saved?{ok:true}:{error:'계정 상태가 변경되었습니다. 목록을 새로 확인하세요.'},saved?200:409);
+ }
+ return response(request,env,{error:'목회자 계정 요청을 확인하세요.'},400);
+}
+async function pastorRoute(request,env,config,keys,now,ipKey,path){
+ await cloudSchema(env.DB);const p=await body(request,5000);
+ if(p.event!==config.event)return response(request,env,{error:'다른 수련회의 요청입니다.'},403);
+ if(!pastorUsername(p.username))return response(request,env,{error:'아이디와 비밀번호를 확인해 주세요.'},401);
+ const login=path!=='/pastor/read';
+ if(!await budget(env.DB,(login?'pastor-login:':'pastor-read:')+ipKey,login?80:2000,900,now))return response(request,env,{error:'접속 시도가 많습니다. 잠시 후 다시 시도해 주세요.'},429);
+ const account=await env.DB.prepare('SELECT * FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
+ if(path==='/pastor/info')return response(request,env,{event:config.event,salt:account?.enabled?account.salt:(await mac(keys.hmac,'pastor-info:'+config.event+':'+p.username)).slice(0,22)});
+ if(!account?.enabled||!/^[\w-]{43}$/.test(p.credential||'')||!equal(await pastorHash(keys,config.event,p.username,p.credential),account.auth_hash))return response(request,env,{error:'아이디와 비밀번호를 확인하거나 운영진에게 계정 상태를 문의해 주세요.'},401);
+ if(path==='/pastor/login')return response(request,env,{ok:true,name:account.name,username:account.username});
+ if(path!=='/pastor/read')return response(request,env,{error:'Not found'},404);
+ if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],enabled:false,unassigned:0,checkedAt:now});
+ const active=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
+ if(!active?.publication_id)return response(request,env,{rows:[],enabled:true,unassigned:0,checkedAt:now});
+ const published=await env.DB.prepare('SELECT bundle FROM cloud_bundles WHERE id=? AND event=?').bind(active.publication_id,config.event).first();
+ if(!published)return response(request,env,{error:'배정 명단을 확인하지 못했습니다. 다시 확인해 주세요.'},409);
+ const bundle=JSON.parse(published.bundle),context={publication:active.publication_id,bundle,latest:await prayerUnzip(unb64(bundle.latest.p))};
+ const candidates=await env.DB.prepare('SELECT n.*,l.lookup_hash AS current_lookup_hash,l.iv AS current_login_iv,l.ciphertext AS current_login_ciphertext FROM prayer_notes n JOIN login_rows l ON l.registry=? AND l.locator=n.locator WHERE n.event=? AND n.shared=1 ORDER BY n.updated DESC LIMIT 2000').bind(active.publication_id,config.event).all();
+ const rows=[];let unassigned=0;
+ for(const item of candidates.results){
+  const value=await prayerValue(item,keys,config.event);
+  if(!value.pastorConsent)continue;
+  let author;try{const login=await decrypt(keys.aes,{iv:item.current_login_iv,ciphertext:item.current_login_ciphertext},config.event,active.publication_id,item.current_lookup_hash);author=await prayerIdentity(env.DB,config,login.code,context)}catch{continue}
+  if(author.locator!==item.locator||!author.released)continue;
+  if(!['1청년처','2청년처','3청년처'].includes(author.department)){unassigned++;continue}
+  rows.push({name:author.name,group:author.groupName,department:author.department,text:value.text,updated:value.updated});
+ }
+ // Recheck revocation, sharing and publication after the async scan.
+ const current=await env.DB.prepare('SELECT enabled,revision FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
+ if(!current?.enabled||current.revision!==account.revision)return response(request,env,{error:'목회자 조회 권한이 중지되었습니다. 다시 로그인해 주세요.'},401);
+ const newest=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
+ if(newest?.publication_id!==active.publication_id)return response(request,env,{error:'명단이 갱신되었습니다. 다시 확인해 주세요.'},409);
+ if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],enabled:false,unassigned:0,checkedAt:now});
+ return response(request,env,{rows,enabled:true,unassigned,checkedAt:now});
+}
+
 export default {
- async fetch(request,env,ctx){try{const url=new URL(request.url);if(request.headers.get('Origin')!==env.APP_ORIGIN)return response(request,env,{error:'허용되지 않은 출처'},403);if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':env.APP_ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'3600','Vary':'Origin'}});if(request.method!=='POST'||!['/login','/registry','/admin/info','/admin/enroll','/admin/login','/admin/save','/admin/password','/admin/schedule','/admin/prayer-feature','/admin/publish','/public','/prayer'].includes(url.pathname))return response(request,env,{error:'Not found'},404);const config=JSON.parse(env.PUBLIC_CONFIG||'null');ensure(config?.schema===1&&config.pub&&!config.pub.d&&config.event&&config.baseId&&env.DB,'configuration');const keys=await secrets(env),now=Math.floor(Date.now()/1000);const ip=request.headers.get('CF-Connecting-IP');ensure(ip,'configuration');const ipKey=await mac(keys.hmac,'ip:'+ip);if(!await budget(env.DB,(['/public','/prayer'].includes(url.pathname)?'public-ip:':'ip:')+ipKey,['/public','/prayer'].includes(url.pathname)?12000:url.pathname==='/registry'?120:400,900,now))return response(request,env,{error:'조회 시도가 많습니다. 잠시 후 다시 시도해 주세요.'},429);
+ async fetch(request,env,ctx){try{const url=new URL(request.url);if(request.headers.get('Origin')!==env.APP_ORIGIN)return response(request,env,{error:'허용되지 않은 출처'},403);if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':env.APP_ORIGIN,'Access-Control-Allow-Methods':'POST, OPTIONS','Access-Control-Allow-Headers':'Content-Type','Access-Control-Max-Age':'3600','Vary':'Origin'}});if(request.method!=='POST'||!['/login','/registry','/admin/info','/admin/enroll','/admin/login','/admin/save','/admin/password','/admin/schedule','/admin/prayer-feature','/admin/pastors','/admin/publish','/public','/prayer','/pastor/info','/pastor/login','/pastor/read'].includes(url.pathname))return response(request,env,{error:'Not found'},404);const config=JSON.parse(env.PUBLIC_CONFIG||'null');ensure(config?.schema===1&&config.pub&&!config.pub.d&&config.event&&config.baseId&&env.DB,'configuration');const keys=await secrets(env),now=Math.floor(Date.now()/1000);const ip=request.headers.get('CF-Connecting-IP');ensure(ip,'configuration');const ipKey=await mac(keys.hmac,'ip:'+ip);if(!await budget(env.DB,(['/public','/prayer'].includes(url.pathname)?'public-ip:':'ip:')+ipKey,['/public','/prayer'].includes(url.pathname)?12000:url.pathname==='/registry'?120:400,900,now))return response(request,env,{error:'조회 시도가 많습니다. 잠시 후 다시 시도해 주세요.'},429);
+ if(url.pathname.startsWith('/pastor/'))return await pastorRoute(request,env,config,keys,now,ipKey,url.pathname);
  if(url.pathname==='/prayer')return await prayerRoute(request,env,config,keys,now);
  if(url.pathname.startsWith('/admin/')||url.pathname==='/public')return await cloudRoute(request,env,config,keys,now,ipKey,url.pathname);
  if(url.pathname==='/registry')return await register(request,env,config,keys,now);
