@@ -235,6 +235,19 @@ async function managePastors(request,env,config,keys,now,p){
   if(!saved)return response(request,env,{error:'등록 한도 또는 다른 운영진의 변경을 확인하세요. 목록을 다시 불러와 주세요.'},409);
   return response(request,env,{ok:true,username:saved.username});
  }
+ if(p.action==='update'){
+  if(!Number.isSafeInteger(p.revision)||p.revision<1||typeof p.name!=='string'||!p.name.trim()||p.name.trim().length>80||typeof p.enabled!=='boolean')return response(request,env,{error:'수정할 성명과 계정 상태를 확인하세요.'},400);
+  const name=p.name.normalize('NFC').trim().replace(/\s+/g,' '),reset=p.salt!==undefined||p.credential!==undefined;
+  if(reset&&(!/^[\w-]{22}$/.test(p.salt||'')||!/^[\w-]{43}$/.test(p.credential||'')))return response(request,env,{error:'새 비밀번호 정보를 확인하세요.'},400);
+  const all=await env.DB.prepare('SELECT username,name,enabled FROM pastor_accounts WHERE event=? LIMIT 50').bind(config.event).all();
+  if(p.enabled&&all.results.some(a=>a.username!==p.username&&a.enabled===1&&normalizeName(a.name)===normalizeName(name)))return response(request,env,{error:'같은 성명으로 사용 중인 목회자 계정이 있습니다.'},409);
+  const current=await env.DB.prepare('SELECT * FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
+  if(!current||current.revision!==p.revision)return response(request,env,{error:'다른 운영진이 이 계정을 수정했습니다. 목록을 새로고침한 뒤 다시 수정하세요.'},409);
+  const hash=reset?await pastorHash(keys,config.event,p.username,p.credential):current.auth_hash;
+  const saved=await env.DB.prepare('UPDATE pastor_accounts SET name=?,enabled=?,salt=?,auth_hash=?,revision=revision+1,updated=? WHERE event=? AND username=? AND revision=? AND (?=0 OR NOT EXISTS(SELECT 1 FROM pastor_accounts other WHERE other.event=? AND other.username<>? AND other.name=? COLLATE NOCASE AND other.enabled=1)) RETURNING revision').bind(name,p.enabled?1:0,reset?p.salt:current.salt,hash,now,config.event,p.username,p.revision,p.enabled?1:0,config.event,p.username,name).first();
+  return response(request,env,saved?{ok:true,revision:saved.revision}:{error:'계정 상태나 성명이 변경되었습니다. 목록을 새로고침해 주세요.'},saved?200:409);
+ }
+
  if(p.action==='revoke'&&Number.isSafeInteger(p.revision)&&p.revision>=1){
   const saved=await env.DB.prepare('UPDATE pastor_accounts SET enabled=0,revision=revision+1,updated=? WHERE event=? AND username=? AND revision=? AND enabled=1 RETURNING username').bind(now,config.event,p.username,p.revision).first();
   return response(request,env,saved?{ok:true}:{error:'계정 상태가 변경되었습니다. 목록을 새로 확인하세요.'},saved?200:409);
