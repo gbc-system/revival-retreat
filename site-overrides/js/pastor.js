@@ -2,9 +2,9 @@
 var record=null;
 (function(){'use strict';const $=UI.$;let session=null,rows=[],dept='1청년처',generation=0,busy=false,timer=null,unassigned=0;
 let viewState='idle',lastAttempt=0,departments=[];
-const allDepartments=['1청년처','2청년처','3청년처'];
+const allDepartments=['1청년처','2청년처','3청년처','4청년처'];
 function applyDepartments(value){
- RV.assert(Array.isArray(value)&&value.length<=3&&value.every(item=>allDepartments.includes(item))&&new Set(value).size===value.length,'조회 가능한 청년처를 확인하지 못했습니다.');
+ RV.assert(Array.isArray(value)&&value.length<=4&&value.every(item=>allDepartments.includes(item))&&new Set(value).size===value.length,'조회 가능한 청년처를 확인하지 못했습니다.');
  const changed=JSON.stringify(departments)!==JSON.stringify(value);
  departments=[...value];
  if(!departments.includes(dept)){dept=departments[0]||'';$('pastorSearch').value='';}
@@ -53,7 +53,7 @@ async function load({manual=false}={}){
   if(gen!==generation)return;
   RV.assert(Array.isArray(result.rows)&&result.rows.length<=2000&&Number.isSafeInteger(result.checkedAt),'나눔 응답을 확인하지 못했습니다.');
   for(const row of result.rows){
-   RV.assert(typeof row.name==='string'&&typeof row.group==='string'&&['1청년처','2청년처','3청년처'].includes(row.department)&&typeof row.text==='string'&&row.text.length<=1000&&Number.isSafeInteger(row.updated),'나눔 형식을 확인하지 못했습니다.');
+   RV.assert(typeof row.name==='string'&&typeof row.group==='string'&&['1청년처','2청년처','3청년처','4청년처'].includes(row.department)&&typeof row.text==='string'&&row.text.length<=1000&&Number.isSafeInteger(row.updated),'나눔 형식을 확인하지 못했습니다.');
   }
   const scopeChanged=applyDepartments(result.departments);
   RV.assert(result.rows.every(row=>departments.includes(row.department)),'담당 청년처의 응답을 확인하지 못했습니다.');
@@ -77,7 +77,7 @@ async function load({manual=false}={}){
   if(gen===generation){busy=false;updateRefreshButton();}
  }
 }
-$('pastorLogin').onsubmit=async e=>{e.preventDefault();if(busy)return;if(!navigator.onLine){$('pastorLoginStatus').textContent='목회자 조회에는 인터넷 연결이 필요합니다.';return}const name=$('pastorName').value.trim(),pass=$('pastorPassword').value,gen=++generation;busy=true;$('pastorLoginButton').disabled=true;$('pastorLoginStatus').textContent='목회자 계정을 확인하고 있습니다.';try{await Cloud.setup();const info=await Cloud.call('/pastor/info',{name}),credential=await PastorAuth.credential(pass,Cloud.config.event,info.salt),result=await Cloud.call('/pastor/login',{name,credential});if(gen!==generation)return;applyDepartments(result.departments);session={name,credential};record={session:{config:Cloud.config}};$('pastorLogin').reset();$('pastorWho').textContent=result.name;$('pastorGate').hidden=true;$('myInfo').hidden=false;$('pastorLoginStatus').textContent='';busy=false;rows=[];viewState='idle';lastAttempt=0;render();resetTimer();Schedule.prime(Cloud.config);await load()}catch(e){if(gen===generation)$('pastorLoginStatus').textContent=e.status===404?'목회자 서버 기능을 아직 준비 중입니다. 잠시 후 다시 시도해 주세요.':e.message}finally{$('pastorPassword').value='';if(gen===generation){busy=false;$('pastorLoginButton').disabled=false}}};
+$('pastorLogin').onsubmit=async e=>{e.preventDefault();if(busy)return;if(!navigator.onLine){$('pastorLoginStatus').textContent='목회자 조회에는 인터넷 연결이 필요합니다.';return}const name=$('pastorName').value.trim(),pass=$('pastorPassword').value,gen=++generation;busy=true;$('pastorLoginButton').disabled=true;$('pastorLoginStatus').textContent='목회자 계정을 확인하고 있습니다.';try{await Cloud.setup();const info=await Cloud.call('/pastor/info',{name}),credential=await PastorAuth.credential(pass,Cloud.config.event,info.salt),result=await Cloud.call('/pastor/login',{name,credential,departmentVersion:2});if(gen!==generation)return;applyDepartments(result.departments);session={name,credential,departmentVersion:2};record={session:{config:Cloud.config}};$('pastorLogin').reset();$('pastorWho').textContent=result.name;$('pastorGate').hidden=true;$('myInfo').hidden=false;$('pastorLoginStatus').textContent='';busy=false;rows=[];viewState='idle';lastAttempt=0;render();resetTimer();Schedule.prime(Cloud.config);await load()}catch(e){if(gen===generation)$('pastorLoginStatus').textContent=e.status===404?'목회자 서버 기능을 아직 준비 중입니다. 잠시 후 다시 시도해 주세요.':e.message}finally{$('pastorPassword').value='';if(gen===generation){busy=false;$('pastorLoginButton').disabled=false}}};
 $('pastorLogout').onclick=()=>lock();$('pastorRefresh').onclick=()=>{UI.checkShell?.();return load({manual:true})};
 $('assignmentTab').addEventListener('click',()=>load());
 $('pastorSearch').oninput=render;$('pastorSort').onchange=render;

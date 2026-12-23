@@ -6,11 +6,11 @@ const online=()=>!!Cloud.session&&!Cloud.offline&&navigator.onLine&&!$('workspac
 const departmentLabel=value=>value==='*'?'전체 청년처':value;
 function selectedDepartment(id){
  const department=$(id).value;
- if(!['*','1청년처','2청년처','3청년처'].includes(department))throw Error('조회할 청년처를 선택하세요.');
+ if(!['*','1청년처','2청년처','3청년처','4청년처'].includes(department))throw Error('조회할 청년처를 선택하세요.');
  return department;
 }
 function controls(){
- for(const id of ['pastorAccountCreate','pastorAccountRefresh','pastorAccountEditSave'])$(id).disabled=busy||!online();
+ for(const id of ['pastorAccountCreate','pastorAccountRefresh','pastorAccountEditSave','pastorAccountDelete'])$(id).disabled=busy||!online();
  $('pastorAccountRows').querySelectorAll('button').forEach(button=>button.disabled=busy||!online());
  $('pastorAccountRefresh').setAttribute('aria-busy',String(busy));
 }
@@ -65,7 +65,7 @@ async function load(){
   const result=await Cloud.call('/admin/pastors',{token,action:'list'});
   if(gen!==generation)return;
   draw(result.accounts);
-  status('계정을 선택하면 성명·조회할 청년처·비밀번호·사용 상태를 수정할 수 있습니다.');
+  status('계정을 선택하면 조회 범위와 로그인 정보를 수정하거나 계정을 삭제할 수 있습니다.');
  }catch(error){if(gen===generation)status(error.message)}
  finally{if(gen===generation){busy=false;controls()}}
 }
@@ -136,6 +136,23 @@ $('pastorAccountEditForm').onsubmit=async event=>{
   $('pastorAccountEditConfirm').value='';
   if(gen===generation){busy=false;controls()}
  }
+};
+$('pastorAccountDelete').onclick=async()=>{
+ if(!editing||!online()||busy)return;
+ const account={...editing},gen=generation,token=Cloud.session.token;
+ if(!confirm(account.name+'님 목회자 계정을 삭제할까요? 삭제하면 이 계정으로 로그인하거나 나눔을 조회할 수 없습니다. 다시 이용하려면 계정을 새로 등록해야 합니다.'))return;
+ busy=true;
+ controls();
+ $('pastorAccountEditStatus').textContent='목회자 계정을 삭제하고 있습니다.';
+ try{
+  await Cloud.call('/admin/pastors',{token,action:'delete',username:account.username,revision:account.revision});
+  if(gen!==generation)return;
+  closeEditor();
+  busy=false;
+  await load();
+  UI.toast(account.name+'님 목회자 계정을 삭제했습니다.');
+ }catch(error){if(gen===generation)$('pastorAccountEditStatus').textContent=error.message}
+ finally{if(gen===generation){busy=false;controls()}}
 };
 $('pastorAccountEditorClose').onclick=closeEditor;
 $('pastorAccountEditCancel').onclick=closeEditor;

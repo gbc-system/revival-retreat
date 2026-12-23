@@ -1,13 +1,13 @@
 {
-  "version": "58",
+  "version": "59",
   "files": [
     {
       "path": "./",
-      "sha256": "23f1e45780954bf83a602c7b5592d2e6cac5c4ae0f675569ec696814c5b704a8"
+      "sha256": "674fd48641fe6b8ae353fdf05bc7f5746b840509f9cc93ba4f7b27a02c711b15"
     },
     {
       "path": "./admin.html",
-      "sha256": "bb763ba0027a54bab444f429d1c41cd3cd1a54cc7b88f41992114357259dbe7a"
+      "sha256": "a933a83511cde040c1b832675de489e3905e2a6bb1802ab0d9efdbced6d85aa4"
     },
     {
       "path": "./admin.webmanifest",
@@ -43,7 +43,7 @@
     },
     {
       "path": "./index.html",
-      "sha256": "23f1e45780954bf83a602c7b5592d2e6cac5c4ae0f675569ec696814c5b704a8"
+      "sha256": "674fd48641fe6b8ae353fdf05bc7f5746b840509f9cc93ba4f7b27a02c711b15"
     },
     {
       "path": "./js/admin.js",
@@ -59,11 +59,11 @@
     },
     {
       "path": "./js/core.js",
-      "sha256": "0c8a319df88648274e430bf998192dc5eef4f0b34f6e0e1fcdb10df195dc3e48"
+      "sha256": "4c2bf0bafb9f1167276baf6b3c3eb0508530ad8368bfd4c8b6715fcf2051aa84"
     },
     {
       "path": "./js/excel.js",
-      "sha256": "d9292a957d0f11c27661c18da753555c8818d5fe2a4dfded7fadd8a3f1714a79"
+      "sha256": "5230f97a051a3dc6574ffaa8a90130a356d9aef7a701fbfe008ab4543225462f"
     },
     {
       "path": "./js/login-guard.js",
@@ -91,7 +91,7 @@
     },
     {
       "path": "./js/ui.js",
-      "sha256": "7ee98aec7a794e4c84a91025c6b69697b9101b1d4dbf10b0e71ffbe325840ff1"
+      "sha256": "32df1342ec88d605ac866ccc07485ce855432e7ffd9b704dd193084d3aedea85"
     },
     {
       "path": "./js/update.js",
@@ -107,15 +107,15 @@
     },
     {
       "path": "./style.css",
-      "sha256": "e85a9db1e93a66c3e803149037d7fd3717d75897b4586837d29f32846630497d"
+      "sha256": "31c8151ad514a4bca7a594c2f00f2d17e4d7520b179cdd7a1ec2232ed2d9adb3"
     },
     {
       "path": "./sw.js",
-      "sha256": "1993ce4059612255913ab81a298063f746020bbd6940e75d3107ed806dbf4eeb"
+      "sha256": "100af97d625faf245515f10e916903d48faa73e09d1d0870a661860ee01c7059"
     },
     {
       "path": "./update.html",
-      "sha256": "671d2f749a359056743f38057c44a74b810f7da1fb44679de2adeb58e1b861ff"
+      "sha256": "ff456587ae1f6726bbbdb0f6ee267931faafb620ef9f962fff3f11ced21775b7"
     },
     {
       "path": "./vendor/fflate-LICENSE",
@@ -155,11 +155,11 @@
     },
     {
       "path": "./pastor.html",
-      "sha256": "03f0937396898bdc5562cdbb0c506aa68c74e983524257830214097ec0403664"
+      "sha256": "341a79bdc0cfe5fb444acebc517ba05621f20c21e422395258918c20ed2f6282"
     },
     {
       "path": "./js/pastor.js",
-      "sha256": "80ccc689f50f16ea2f933c2988f62f0a9943a27892eaba9b3b8864b4d40cba5b"
+      "sha256": "43eb511eaaa69fd06705646e5834ea6906434dd66135d7be6b11747382098e70"
     },
     {
       "path": "./js/pastor-auth.js",
@@ -167,7 +167,7 @@
     },
     {
       "path": "./js/pastor-admin.js",
-      "sha256": "aa25ba87a50562df88eeadf607df864db713e0188710831914547bfc32e954dc"
+      "sha256": "5cbb54b19a46d9882941d46a424d846720980e1730e739e8d092b792906ef29c"
     },
     {
       "path": "./admin-tabs.css",
@@ -179,11 +179,11 @@
     },
     {
       "path": "./account-manage.css",
-      "sha256": "a319e3f584c45b83e52837092d11f3511223677bb0234f07b52e62461b082b90"
+      "sha256": "b7ec94c78cd4a6ca1aa0c3db4064be0682ed244b23e492806f2cce3d509a6b3e"
     },
     {
       "path": "./pastor-demo.html",
-      "sha256": "4157885bc41b5c9985216505bcad305a42da2852d272adb3538c2605cc80a3a5"
+      "sha256": "a878f661716f3838d98ac0c1034d86989bc15875eeb85adc9c82c4b47aa6970b"
     },
     {
       "path": "./pastor-demo.css",
@@ -191,7 +191,7 @@
     },
     {
       "path": "./js/pastor-demo-api.js",
-      "sha256": "7b78e4350c08a3690b9cb79af70723a8ac7440178043f909f69a8393a10f638b"
+      "sha256": "b2e7dd5fc5a4fe2807ef9a26aca8c81747785ad76ebb8f409f628f37e2e8f06f"
     }
   ]
 }
