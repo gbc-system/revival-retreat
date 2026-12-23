@@ -2,7 +2,7 @@ name: Deploy REVIVAL
 on:
   push:
     branches: [main]
-    paths: [site.zip, .github/workflows/deploy.yml]
+    paths: [site.zip, 'site-overrides/**', .github/workflows/deploy.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -35,6 +35,18 @@ jobs:
               assert 'index.html' in archive.namelist()
               assert 'admin.html' in archive.namelist()
               archive.extractall('_site')
+          PY
+      - name: Apply public interface updates
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, shutil
+          updates = pathlib.Path('site-overrides')
+          if updates.exists():
+              current = int(json.loads(pathlib.Path('_site/shell.json').read_text())['version'])
+              updated = int(json.loads((updates / 'shell.json').read_text())['version'])
+              if updated > current:
+                  assert not (updates / 'published').exists()
+                  shutil.copytree(updates, '_site', dirs_exist_ok=True)
           PY
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v4

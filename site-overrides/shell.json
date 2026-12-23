@@ -1,0 +1,197 @@
+{
+  "version": "58",
+  "files": [
+    {
+      "path": "./",
+      "sha256": "23f1e45780954bf83a602c7b5592d2e6cac5c4ae0f675569ec696814c5b704a8"
+    },
+    {
+      "path": "./admin.html",
+      "sha256": "bb763ba0027a54bab444f429d1c41cd3cd1a54cc7b88f41992114357259dbe7a"
+    },
+    {
+      "path": "./admin.webmanifest",
+      "sha256": "b8337aaa54d13277ccba0d48c49801a3e7a5c57cea254ea7fdd2aff7cd54fd7b"
+    },
+    {
+      "path": "./assets/church-logo-source.png",
+      "sha256": "9159037864d26a6b3651f5731ec1d602f313babe293ba19c7b8663253e3a8b97"
+    },
+    {
+      "path": "./assets/fonts/Pretendard-LICENSE.txt",
+      "sha256": "82e9c8a4b203261f10ddba1296422d64914ff3d4b7bd8a12896d03f0f088d70a"
+    },
+    {
+      "path": "./assets/fonts/PretendardVariable.woff2",
+      "sha256": "9599f12fd42fc0bce1cd50b47a0c022e108d7aa64dd0d1bb0ed44f3282d900b4"
+    },
+    {
+      "path": "./assets/fonts/source.json",
+      "sha256": "9cb29d01b4fb831513fa614c7169da47cd1cc17fb10a3fe18bd93011486d232a"
+    },
+    {
+      "path": "./assets/icon-192.png",
+      "sha256": "bb1070927001a2762b90bbd999bb72ebb5538648e2f4b59e4ad5f8b7c3e554fa"
+    },
+    {
+      "path": "./assets/icon-512.png",
+      "sha256": "911cf3a8737ad2102daecd529db5b11a378304598aabdc1869ec11aa1956e5e5"
+    },
+    {
+      "path": "./assets/poster.png",
+      "sha256": "3c8bf7cbc3b9188019603909df2ad35cb070fec1f7f6359df5f77d6ecd379049"
+    },
+    {
+      "path": "./index.html",
+      "sha256": "23f1e45780954bf83a602c7b5592d2e6cac5c4ae0f675569ec696814c5b704a8"
+    },
+    {
+      "path": "./js/admin.js",
+      "sha256": "7e9f7bcb278fa194f2fd37d3690432bfcda9bee0a80814e94c7adf4376309086"
+    },
+    {
+      "path": "./js/attendee.js",
+      "sha256": "5636297b484d854e308f12ef1ff8e550bb936d3932ade43a0f9ebcb562b4efff"
+    },
+    {
+      "path": "./js/cloud.js",
+      "sha256": "8d2c40049e625305e1e8c397e13edc59ae62491bbd24d9f22a1343f51e656117"
+    },
+    {
+      "path": "./js/core.js",
+      "sha256": "0c8a319df88648274e430bf998192dc5eef4f0b34f6e0e1fcdb10df195dc3e48"
+    },
+    {
+      "path": "./js/excel.js",
+      "sha256": "d9292a957d0f11c27661c18da753555c8818d5fe2a4dfded7fadd8a3f1714a79"
+    },
+    {
+      "path": "./js/login-guard.js",
+      "sha256": "c63fd56d2c76e00b081355161c6446880c418dafe9bef85ec8a67057f0503fc3"
+    },
+    {
+      "path": "./js/login.js",
+      "sha256": "25ed235a658eeef1ee320dd81a6dc33d063048afc9db34f15daae79f1df7c8f1"
+    },
+    {
+      "path": "./js/prayer-admin.js",
+      "sha256": "af2acc637d87f313ea825aff2d72203204cc37da4cfdbd2d2ebfd264cd3f66b7"
+    },
+    {
+      "path": "./js/prayer.js",
+      "sha256": "e3d1246a3c0bb998c2c7fb032e609be79581022974032adc3b8d1ba8ff2a9d86"
+    },
+    {
+      "path": "./js/schedule.js",
+      "sha256": "4432ce6147451a4ce53e6466c6c27e3acd70c9e9be06e4c28769c957984c68ac"
+    },
+    {
+      "path": "./js/store.js",
+      "sha256": "f80c4dcc1598e91e4b224395435e88bfe0477c6be409bb71dec2f038852beb09"
+    },
+    {
+      "path": "./js/ui.js",
+      "sha256": "7ee98aec7a794e4c84a91025c6b69697b9101b1d4dbf10b0e71ffbe325840ff1"
+    },
+    {
+      "path": "./js/update.js",
+      "sha256": "3807a8ed08012cb7651f28bd12704d53d232c9d65dbe4ea06708dbde893cbd10"
+    },
+    {
+      "path": "./manifest.webmanifest",
+      "sha256": "f1ad0abb72cb214c7b47dbf4923898fd0986e8d3b6de24212e7b1efe4ecf8f71"
+    },
+    {
+      "path": "./precache.json",
+      "sha256": "7f0394a4a065f89871e1dc6016e63562e572d0b3c3edc0bb49751ac9c91515c5"
+    },
+    {
+      "path": "./style.css",
+      "sha256": "e85a9db1e93a66c3e803149037d7fd3717d75897b4586837d29f32846630497d"
+    },
+    {
+      "path": "./sw.js",
+      "sha256": "1993ce4059612255913ab81a298063f746020bbd6940e75d3107ed806dbf4eeb"
+    },
+    {
+      "path": "./update.html",
+      "sha256": "671d2f749a359056743f38057c44a74b810f7da1fb44679de2adeb58e1b861ff"
+    },
+    {
+      "path": "./vendor/fflate-LICENSE",
+      "sha256": "805f6cb28bb8b6d3a0badd83c93bccd9671fa01a3b4b92b7042b0743325ac243"
+    },
+    {
+      "path": "./vendor/fflate.js",
+      "sha256": "c3b34f2e9f5e74d4d7d64e01cac7a0c01954c6c406414d42185c7b53d6875ddf"
+    },
+    {
+      "path": "./vendor/jsQR.js",
+      "sha256": "bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859"
+    },
+    {
+      "path": "./vendor/jsqr-LICENSE",
+      "sha256": "c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08"
+    },
+    {
+      "path": "./vendor/qrcode-LICENSE",
+      "sha256": "3a850fa5f08101db6f40676c2786e10bd2cd5fff7b12ffdf1e0c434d4e49d90c"
+    },
+    {
+      "path": "./vendor/qrcode.js",
+      "sha256": "18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780"
+    },
+    {
+      "path": "./vendor/sources.json",
+      "sha256": "b16f5779cf89971ae47a2e04b8501400b776caeae4c1ed10b99db6ca54bfe1b7"
+    },
+    {
+      "path": "./vendor/xlsx-LICENSE",
+      "sha256": "4d2a38ac35cda06a555c84074a819d413339cd3691b822cae50f8f322fe01f64"
+    },
+    {
+      "path": "./vendor/xlsx.full.min.js",
+      "sha256": "cc015130aa8521e7f088f88898eba949ccdcbfb38df0bd129b44b7273c3a6f41"
+    },
+    {
+      "path": "./pastor.html",
+      "sha256": "03f0937396898bdc5562cdbb0c506aa68c74e983524257830214097ec0403664"
+    },
+    {
+      "path": "./js/pastor.js",
+      "sha256": "80ccc689f50f16ea2f933c2988f62f0a9943a27892eaba9b3b8864b4d40cba5b"
+    },
+    {
+      "path": "./js/pastor-auth.js",
+      "sha256": "a4e4368380abec04ed808a2bb6b70f6041acf67cc397066e8c4d6211c17c0c20"
+    },
+    {
+      "path": "./js/pastor-admin.js",
+      "sha256": "aa25ba87a50562df88eeadf607df864db713e0188710831914547bfc32e954dc"
+    },
+    {
+      "path": "./admin-tabs.css",
+      "sha256": "0ea0493a7faa2bcf99059177092c9e7346f726ae0b2aceb4acdc661db1eb8614"
+    },
+    {
+      "path": "./js/admin-tabs.js",
+      "sha256": "a35b0850c3490ff0d5198c721adde5089cf1875dc8d819635dafdef8c3628f05"
+    },
+    {
+      "path": "./account-manage.css",
+      "sha256": "a319e3f584c45b83e52837092d11f3511223677bb0234f07b52e62461b082b90"
+    },
+    {
+      "path": "./pastor-demo.html",
+      "sha256": "4157885bc41b5c9985216505bcad305a42da2852d272adb3538c2605cc80a3a5"
+    },
+    {
+      "path": "./pastor-demo.css",
+      "sha256": "97004fbdbf204469f47cd32dd41d2decedd0ecbbfd6067a1a6a7b325a3a95269"
+    },
+    {
+      "path": "./js/pastor-demo-api.js",
+      "sha256": "7b78e4350c08a3690b9cb79af70723a8ac7440178043f909f69a8393a10f638b"
+    }
+  ]
+}
