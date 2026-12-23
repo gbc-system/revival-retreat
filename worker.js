@@ -25,7 +25,7 @@ return response(request,env,{error:'등록 형식 오류'},400)}
 // The administrator's password never leaves the browser. Cloud authentication uses a
 // separately salted PBKDF2 credential; the vault remains password-encrypted end to end.
 const cloudDDL=[
- 'CREATE TABLE IF NOT EXISTS pastor_accounts(event TEXT NOT NULL,username TEXT NOT NULL,name TEXT NOT NULL,salt TEXT NOT NULL,auth_hash TEXT NOT NULL,enabled INTEGER NOT NULL,revision INTEGER NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(event,username))',
+ "CREATE TABLE IF NOT EXISTS pastor_accounts(event TEXT NOT NULL,username TEXT NOT NULL,name TEXT NOT NULL,department TEXT NOT NULL DEFAULT '*',salt TEXT NOT NULL,auth_hash TEXT NOT NULL,enabled INTEGER NOT NULL,revision INTEGER NOT NULL,updated INTEGER NOT NULL,PRIMARY KEY(event,username))",
  'CREATE TABLE IF NOT EXISTS prayer_features(event TEXT PRIMARY KEY,enabled INTEGER NOT NULL,updated INTEGER NOT NULL)',
  'CREATE TABLE IF NOT EXISTS prayer_notes(event TEXT NOT NULL,locator TEXT NOT NULL,group_id TEXT NOT NULL,publication TEXT NOT NULL,revision INTEGER NOT NULL,shared INTEGER NOT NULL,iv TEXT NOT NULL,ciphertext TEXT NOT NULL,updated INTEGER NOT NULL,change_id TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(event,locator))',
  'CREATE INDEX IF NOT EXISTS prayer_group ON prayer_notes(event,group_id,publication,shared)',
@@ -35,7 +35,21 @@ const cloudDDL=[
  'CREATE INDEX IF NOT EXISTS cloud_bundles_event ON cloud_bundles(event,created)'
 ];
 const cloudReady=new WeakMap();
-async function cloudSchema(db){if(!cloudReady.has(db))cloudReady.set(db,db.batch(cloudDDL.map(sql=>db.prepare(sql))).catch(e=>{cloudReady.delete(db);throw e}));await cloudReady.get(db)}
+async function cloudSchema(db){
+ if(!cloudReady.has(db))cloudReady.set(db,(async()=>{
+  await db.batch(cloudDDL.map(sql=>db.prepare(sql)));
+  const columns=await db.prepare('PRAGMA table_info(pastor_accounts)').all();
+  if(!columns.results.some(column=>column.name==='department')){
+   try{await db.prepare("ALTER TABLE pastor_accounts ADD COLUMN department TEXT NOT NULL DEFAULT '*'").run()}
+   catch(error){
+    // Another Worker may have completed this additive migration concurrently.
+    const latest=await db.prepare('PRAGMA table_info(pastor_accounts)').all();
+    if(!latest.results.some(column=>column.name==='department'))throw error;
+   }
+  }
+ })().catch(error=>{cloudReady.delete(db);throw error}));
+ await cloudReady.get(db);
+}
 // Common itinerary only; never contains login credentials or participant data.
 const emptySchedule=()=>Array.from({length:3},()=>({date:'',items:[]}));
 const dateOK=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
@@ -216,22 +230,26 @@ async function prayerRoute(request,env,config,keys,now){
 }
 
 // Pastor credentials grant read-only access to explicitly consented reflections.
+const pastorDepartments=['1청년처','2청년처','3청년처'];
+const validPastorDepartment=value=>value==='*'||pastorDepartments.includes(value);
+const allowedPastorDepartments=account=>account.department==='*'?[...pastorDepartments]:pastorDepartments.filter(department=>department===account.department);
 const pastorUsername=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9_-]{2,39}$/.test(v);
 const pastorHash=(keys,event,username,token)=>mac(keys.hmac,canonical(['RV-PASTOR-AUTH-1',event,username,token]));
 async function managePastors(request,env,config,keys,now,p){
  if(p.action==='list'){
-  const result=await env.DB.prepare('SELECT username,name,enabled,revision,updated FROM pastor_accounts WHERE event=? ORDER BY updated DESC LIMIT 50').bind(config.event).all();
+  const result=await env.DB.prepare('SELECT username,name,department,enabled,revision,updated FROM pastor_accounts WHERE event=? ORDER BY updated DESC LIMIT 50').bind(config.event).all();
   return response(request,env,{accounts:result.results.map(r=>({...r,enabled:r.enabled===1}))});
  }
  if(p.action==='create'&&!p.username)p.username='pastor_'+b64(crypto.getRandomValues(new Uint8Array(12))).toLowerCase();
  if(!pastorUsername(p.username))return response(request,env,{error:'계정 정보를 확인하세요.'},400);
  if(p.action==='create'){
+  if(!validPastorDepartment(p.department))return response(request,env,{error:'조회할 청년처를 선택해 주세요. 최신 운영진 화면에서 다시 등록하세요.'},400);
   if(typeof p.name!=='string'||!p.name.trim()||p.name.trim().length>80||!/^[\w-]{22}$/.test(p.salt||'')||!/^[\w-]{43}$/.test(p.credential||''))return response(request,env,{error:'목회자 이름과 로그인 정보를 확인하세요.'},400);
   const name=p.name.normalize('NFC').trim().replace(/\s+/g,' '),all=await env.DB.prepare('SELECT name,enabled FROM pastor_accounts WHERE event=? LIMIT 50').bind(config.event).all();
   if(all.results.some(a=>a.enabled===1&&normalizeName(a.name)===normalizeName(name)))return response(request,env,{error:'같은 성명으로 사용 중인 목회자 계정이 있습니다. 기존 계정을 확인하거나 구분할 수 있는 성명으로 등록하세요.'},409);
   const old=await env.DB.prepare('SELECT username FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
   if(old)return response(request,env,{error:'계정이 이미 등록되었습니다. 목록을 다시 확인하세요.'},409);
-  const saved=await env.DB.prepare('INSERT INTO pastor_accounts(event,username,name,salt,auth_hash,enabled,revision,updated) SELECT ?,?,?,?,?,1,1,? WHERE (SELECT COUNT(*) FROM pastor_accounts WHERE event=?)<50 AND NOT EXISTS(SELECT 1 FROM pastor_accounts WHERE event=? AND name=? COLLATE NOCASE AND enabled=1) ON CONFLICT(event,username) DO NOTHING RETURNING username').bind(config.event,p.username,name,p.salt,await pastorHash(keys,config.event,p.username,p.credential),now,config.event,config.event,name).first();
+  const saved=await env.DB.prepare('INSERT INTO pastor_accounts(event,username,name,department,salt,auth_hash,enabled,revision,updated) SELECT ?,?,?,?,?,?,1,1,? WHERE (SELECT COUNT(*) FROM pastor_accounts WHERE event=?)<50 AND NOT EXISTS(SELECT 1 FROM pastor_accounts WHERE event=? AND name=? COLLATE NOCASE AND enabled=1) ON CONFLICT(event,username) DO NOTHING RETURNING username').bind(config.event,p.username,name,p.department,p.salt,await pastorHash(keys,config.event,p.username,p.credential),now,config.event,config.event,name).first();
   if(!saved)return response(request,env,{error:'등록 한도 또는 다른 운영진의 변경을 확인하세요. 목록을 다시 불러와 주세요.'},409);
   return response(request,env,{ok:true,username:saved.username});
  }
@@ -243,8 +261,10 @@ async function managePastors(request,env,config,keys,now,p){
   if(p.enabled&&all.results.some(a=>a.username!==p.username&&a.enabled===1&&normalizeName(a.name)===normalizeName(name)))return response(request,env,{error:'같은 성명으로 사용 중인 목회자 계정이 있습니다.'},409);
   const current=await env.DB.prepare('SELECT * FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
   if(!current||current.revision!==p.revision)return response(request,env,{error:'다른 운영진이 이 계정을 수정했습니다. 목록을 새로고침한 뒤 다시 수정하세요.'},409);
+  const department=p.department===undefined?current.department:p.department;
+  if(!validPastorDepartment(department))return response(request,env,{error:'조회할 청년처를 선택해 주세요.'},400);
   const hash=reset?await pastorHash(keys,config.event,p.username,p.credential):current.auth_hash;
-  const saved=await env.DB.prepare('UPDATE pastor_accounts SET name=?,enabled=?,salt=?,auth_hash=?,revision=revision+1,updated=? WHERE event=? AND username=? AND revision=? AND (?=0 OR NOT EXISTS(SELECT 1 FROM pastor_accounts other WHERE other.event=? AND other.username<>? AND other.name=? COLLATE NOCASE AND other.enabled=1)) RETURNING revision').bind(name,p.enabled?1:0,reset?p.salt:current.salt,hash,now,config.event,p.username,p.revision,p.enabled?1:0,config.event,p.username,name).first();
+  const saved=await env.DB.prepare('UPDATE pastor_accounts SET name=?,department=?,enabled=?,salt=?,auth_hash=?,revision=revision+1,updated=? WHERE event=? AND username=? AND revision=? AND (?=0 OR NOT EXISTS(SELECT 1 FROM pastor_accounts other WHERE other.event=? AND other.username<>? AND other.name=? COLLATE NOCASE AND other.enabled=1)) RETURNING revision').bind(name,department,p.enabled?1:0,reset?p.salt:current.salt,hash,now,config.event,p.username,p.revision,p.enabled?1:0,config.event,p.username,name).first();
   return response(request,env,saved?{ok:true,revision:saved.revision}:{error:'계정 상태나 성명이 변경되었습니다. 목록을 새로고침해 주세요.'},saved?200:409);
  }
 
@@ -267,11 +287,12 @@ async function pastorRoute(request,env,config,keys,now,ipKey,path){
  if(path==='/pastor/login'&&!await budget(env.DB,'pastor-name:'+config.event+':'+await mac(keys.hmac,byName?normalizeName(p.name):p.username),10,900,now))return response(request,env,{error:'로그인 시도가 많습니다. 15분 후 다시 시도해 주세요.'},429);
  if(path==='/pastor/info')return response(request,env,{event:config.event,salt:account?.enabled?account.salt:(await mac(keys.hmac,'pastor-info:'+config.event+':'+(byName?normalizeName(p.name):p.username))).slice(0,22)});
  if(!account?.enabled||!/^[\w-]{43}$/.test(p.credential||'')||!equal(await pastorHash(keys,config.event,account.username,p.credential),account.auth_hash))return response(request,env,{error:'성명과 비밀번호를 확인하거나 운영진에게 계정 상태를 문의해 주세요.'},401);
- if(path==='/pastor/login')return response(request,env,{ok:true,name:account.name,username:account.username});
+ const departments=allowedPastorDepartments(account);
+ if(path==='/pastor/login')return response(request,env,{ok:true,name:account.name,username:account.username,departments});
  if(path!=='/pastor/read')return response(request,env,{error:'Not found'},404);
- if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],enabled:false,unassigned:0,checkedAt:now});
+ if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],departments,enabled:false,unassigned:0,checkedAt:now});
  const active=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
- if(!active?.publication_id)return response(request,env,{rows:[],enabled:true,unassigned:0,checkedAt:now});
+ if(!active?.publication_id)return response(request,env,{rows:[],departments,enabled:true,unassigned:0,checkedAt:now});
  const published=await env.DB.prepare('SELECT bundle FROM cloud_bundles WHERE id=? AND event=?').bind(active.publication_id,config.event).first();
  if(!published)return response(request,env,{error:'배정 명단을 확인하지 못했습니다. 다시 확인해 주세요.'},409);
  const bundle=JSON.parse(published.bundle),context={publication:active.publication_id,bundle,latest:await prayerUnzip(unb64(bundle.latest.p))};
@@ -282,7 +303,8 @@ async function pastorRoute(request,env,config,keys,now,ipKey,path){
   if(!value.pastorConsent)continue;
   let author;try{const login=await decrypt(keys.aes,{iv:item.current_login_iv,ciphertext:item.current_login_ciphertext},config.event,active.publication_id,item.current_lookup_hash);author=await prayerIdentity(env.DB,config,login.code,context)}catch{continue}
   if(author.locator!==item.locator||!author.released)continue;
-  if(!['1청년처','2청년처','3청년처'].includes(author.department)){unassigned++;continue}
+  if(!pastorDepartments.includes(author.department)){if(account.department==='*')unassigned++;continue}
+  if(!departments.includes(author.department))continue;
   rows.push({name:author.name,group:author.groupName,department:author.department,text:value.text,updated:value.updated});
  }
  // Recheck revocation, sharing and publication after the async scan.
@@ -290,8 +312,8 @@ async function pastorRoute(request,env,config,keys,now,ipKey,path){
  if(!current?.enabled||current.revision!==account.revision)return response(request,env,{error:'목회자 조회 권한이 중지되었습니다. 다시 로그인해 주세요.'},401);
  const newest=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
  if(newest?.publication_id!==active.publication_id)return response(request,env,{error:'명단이 갱신되었습니다. 다시 확인해 주세요.'},409);
- if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],enabled:false,unassigned:0,checkedAt:now});
- return response(request,env,{rows,enabled:true,unassigned,checkedAt:now});
+ if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],departments,enabled:false,unassigned:0,checkedAt:now});
+ return response(request,env,{rows,departments,enabled:true,unassigned,checkedAt:now});
 }
 
 export default {
