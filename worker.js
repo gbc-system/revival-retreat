@@ -230,7 +230,7 @@ async function prayerRoute(request,env,config,keys,now){
 }
 
 // Pastor credentials grant read-only access to explicitly consented reflections.
-const pastorDepartments=['1청년처','2청년처','3청년처'];
+const pastorDepartments=['1청년처','2청년처','3청년처','4청년처'];
 const validPastorDepartment=value=>value==='*'||pastorDepartments.includes(value);
 const allowedPastorDepartments=account=>account.department==='*'?[...pastorDepartments]:pastorDepartments.filter(department=>department===account.department);
 const pastorUsername=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9_-]{2,39}$/.test(v);
@@ -268,6 +268,14 @@ async function managePastors(request,env,config,keys,now,p){
   return response(request,env,saved?{ok:true,revision:saved.revision}:{error:'계정 상태나 성명이 변경되었습니다. 목록을 새로고침해 주세요.'},saved?200:409);
  }
 
+ if(p.action==='delete'){
+  if(!Number.isSafeInteger(p.revision)||p.revision<1)return response(request,env,{error:'삭제할 계정 정보를 새로 확인해 주세요.'},400);
+  const removed=await env.DB.prepare('DELETE FROM pastor_accounts WHERE event=? AND username=? AND revision=? RETURNING username').bind(config.event,p.username,p.revision).first();
+  if(removed)return response(request,env,{ok:true});
+  const current=await env.DB.prepare('SELECT username FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
+  // A retry after a lost response succeeds when the account was already removed.
+  return response(request,env,current?{error:'다른 운영진이 이 계정을 수정했습니다. 목록을 새로고침한 뒤 삭제해 주세요.'}:{ok:true,already:true},current?409:200);
+ }
  if(p.action==='revoke'&&Number.isSafeInteger(p.revision)&&p.revision>=1){
   const saved=await env.DB.prepare('UPDATE pastor_accounts SET enabled=0,revision=revision+1,updated=? WHERE event=? AND username=? AND revision=? AND enabled=1 RETURNING username').bind(now,config.event,p.username,p.revision).first();
   return response(request,env,saved?{ok:true}:{error:'계정 상태가 변경되었습니다. 목록을 새로 확인하세요.'},saved?200:409);
@@ -287,7 +295,11 @@ async function pastorRoute(request,env,config,keys,now,ipKey,path){
  if(path==='/pastor/login'&&!await budget(env.DB,'pastor-name:'+config.event+':'+await mac(keys.hmac,byName?normalizeName(p.name):p.username),10,900,now))return response(request,env,{error:'로그인 시도가 많습니다. 15분 후 다시 시도해 주세요.'},429);
  if(path==='/pastor/info')return response(request,env,{event:config.event,salt:account?.enabled?account.salt:(await mac(keys.hmac,'pastor-info:'+config.event+':'+(byName?normalizeName(p.name):p.username))).slice(0,22)});
  if(!account?.enabled||!/^[\w-]{43}$/.test(p.credential||'')||!equal(await pastorHash(keys,config.event,account.username,p.credential),account.auth_hash))return response(request,env,{error:'성명과 비밀번호를 확인하거나 운영진에게 계정 상태를 문의해 주세요.'},401);
- const departments=allowedPastorDepartments(account);
+ const grantedDepartments=allowedPastorDepartments(account);
+ // Older installed screens support departments 1–3. They receive the same scope
+ // until the user applies the new screen, without failing on an unknown tab.
+ const departments=p.departmentVersion===2?grantedDepartments:grantedDepartments.filter(department=>department!=='4청년처');
+ if(grantedDepartments.length&&!departments.length)return response(request,env,{error:'4청년처를 조회하려면 새 화면 적용을 누르거나 최신 화면으로 다시 접속해 주세요.'},409);
  if(path==='/pastor/login')return response(request,env,{ok:true,name:account.name,username:account.username,departments});
  if(path!=='/pastor/read')return response(request,env,{error:'Not found'},404);
  if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],departments,enabled:false,unassigned:0,checkedAt:now});
