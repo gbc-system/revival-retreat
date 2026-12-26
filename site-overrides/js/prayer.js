@@ -3,9 +3,10 @@
 const $=id=>document.getElementById(id),identity=s=>s?'prayer:'+s.config.event+':'+s.token.locator:null;
 let key=null,session=null,generation=0,note={},loaded=false,editing=false,saving=false,syncing=false,message='',expanded=false;
 const isOfficials=()=>!!session&&RV.isOfficials(session.private),audienceKey=()=>isOfficials()?'officials':'group:'+session?.private?.group;
+const hasGroup=()=>isOfficials()||RV.groupAssigned(session?.private),sharingLabel=()=>isOfficials()?'처부장단과 나누기':hasGroup()?'조원과 나누기':'조 배정 후 나누기';
 const empty=()=>({text:'',visibility:'private',pastorConsent:false,serverRevision:0,dirty:false,rows:[]});
 async function persist(){const target=key;if(target)await Store.set(target,RV.clone(note));}
-function statusText(){if(message)return message;if(note.conflict)return '다른 기기에서 수정한 내용이 있습니다. 반영할 내용을 선택해 주세요.';if(note.featureEnabled===false)return '공유 기능이 꺼져 있습니다. 작성한 내용은 이 기기에 보관됩니다.';if(note.dirty)return navigator.onLine?'이 기기에 저장됨 · 서버 반영 대기':'이 기기에 저장됨 · 연결되면 공유 설정이 반영됩니다.';return note.visibility==='group'?(isOfficials()?'처부장단에 공유됨':'조원에게 공유됨'):'이 기기에 저장됨 · 로그아웃해도 보관됩니다.';}
+function statusText(){if(message)return message;if(note.conflict)return '다른 기기에서 수정한 내용이 있습니다. 반영할 내용을 선택해 주세요.';if(note.featureEnabled===false)return '공유 기능이 꺼져 있습니다. 작성한 내용은 이 기기에 보관됩니다.';if(note.dirty)return navigator.onLine?'이 기기에 저장됨 · 서버 반영 대기':'이 기기에 저장됨 · 연결되면 공유 설정이 반영됩니다.';return note.visibility==='group'?(isOfficials()?'처부장단에 공유됨':hasGroup()?'조원에게 공유됨':'조 배정 후 조원에게 공유됩니다.'):'이 기기에 저장됨 · 로그아웃해도 보관됩니다.';}
 function measurePrayer(){
  const text=$('prayerText'),more=$('prayerMore');
  if(editing||!note.text){more.hidden=true;return;}
@@ -14,23 +15,23 @@ function measurePrayer(){
 }
 function show(){
  $('groupPrayerTitle').textContent=isOfficials()?'처부장단 나눔':'우리 조의 나눔';
- const groupCopy=$('prayerGroup').closest('label');groupCopy.querySelector('strong').textContent=isOfficials()?'처부장단과 나누기':'조원과 나누기';groupCopy.querySelector('small').textContent=isOfficials()?'처부장단 소속끼리만 내가 적은 내용을 보여줘요':'같은 조원에게 내가 적은 내용을 보여줘요';
+ const groupCopy=$('prayerGroup').closest('label');groupCopy.querySelector('strong').textContent=sharingLabel();groupCopy.querySelector('small').textContent=isOfficials()?'처부장단 소속끼리만 내가 적은 내용을 보여줘요':hasGroup()?'같은 조원에게 내가 적은 내용을 보여줘요':'조가 배정되면 같은 조원에게 보여요. 미배정자끼리는 공유하지 않아요';
  document.querySelector('.group-prayer-intro').textContent=isOfficials()?'처부장단이 나눈 내용을 함께 읽고 기도해 주세요.':'조원들이 이번 수련회를 통해 살아나고 싶은 영역을 함께 읽고 기도해 주세요.';
  $('prayerText').textContent=note.text||'';$('prayerText').classList.toggle('is-collapsed',!expanded);$('prayerMore').textContent=expanded?'접기':'전체 보기';$('prayerMore').setAttribute('aria-expanded',String(expanded));$('prayerText').hidden=editing||!note.text;$('prayerEmpty').hidden=editing||!!note.text;
  $('prayerEdit').textContent=note.text?'수정':'작성하기';$('prayerEdit').disabled=!loaded||saving;$('prayerEdit').hidden=editing;$('prayerForm').hidden=!editing;
  $('prayerSave').disabled=saving;$('prayerCancel').disabled=saving;
  $('prayerShareOption').hidden=note.featureEnabled===false;showPastorConsent();
- $('prayerVisibility').textContent=note.visibility==='group'&&note.featureEnabled!==false?(isOfficials()?'처부장단과 나누기':note.pastorConsent?'조원·목회자와 나누기':'조원과 나누기'):'나만 보기';
+ $('prayerVisibility').textContent=note.visibility==='group'&&note.featureEnabled!==false?(isOfficials()?'처부장단과 나누기':note.pastorConsent?(hasGroup()?'조원·목회자와 나누기':'조 배정 대기 · 목회자와 나누기'):sharingLabel()):'나만 보기';
  $('prayerStorage').textContent=statusText();$('prayerStorage').hidden=!(note.dirty||note.conflict||note.featureEnabled===false||(message&&message!=='공유 상태 확인 중…'));$('prayerPrivateIcon').toggleAttribute('hidden',note.visibility==='group'&&note.featureEnabled!==false);
  $('prayerConflict').hidden=!note.conflict;
  $('prayerServerText').textContent=note.conflict?.visibility==='group'?note.conflict.text:'서버에서는 나만 보기로 설정되어 있습니다.';
  $('groupPrayers').hidden=!session||note.featureEnabled===false;
- const released=session&&RV.canView(session),cacheOK=(note.audienceKey===audienceKey()||(!isOfficials()&&!note.audienceKey))&&released&&note.group===session?.private.group;
- $('groupPrayerCount').textContent=!released?'공개 대기':cacheOK?String(note.rows?.length||0)+'명 공유':note.checkedAt?'0명 공유':'확인 중';
+ const released=session&&RV.canView(session),cacheOK=(note.audienceKey===audienceKey()||(!isOfficials()&&!note.audienceKey))&&released&&hasGroup()&&note.group===session?.private.group;
+ $('groupPrayerCount').textContent=!hasGroup()?'조 배정 대기':!released?'공개 대기':cacheOK?String(note.rows?.length||0)+'명 공유':note.checkedAt?'0명 공유':'확인 중';
  $('groupPrayerRows').replaceChildren();
  if(cacheOK)for(const item of note.rows||[]){const card=UI.node('article',undefined,'shared-prayer');card.append(UI.node('h3',item.name),UI.node('p',item.text));$('groupPrayerRows').append(card)}
  $('groupPrayerEmpty').hidden=!!(cacheOK&&note.rows?.length);
- $('groupPrayerEmpty').textContent=!released?(isOfficials()?'처부장단':'조원')+'의 나눔은 배정 공개 후 확인할 수 있습니다.':!navigator.onLine&&!cacheOK?'인터넷에 연결하면 나눈 내용을 받아올 수 있어요.':'아직 나눈 내용이 없습니다.';
+ $('groupPrayerEmpty').textContent=!hasGroup()?'조가 배정되면 조원의 나눔을 볼 수 있어요.':!released?(isOfficials()?'처부장단':'조원')+'의 나눔은 배정 공개 후 확인할 수 있습니다.':!navigator.onLine&&!cacheOK?'인터넷에 연결하면 나눈 내용을 받아올 수 있어요.':'아직 나눈 내용이 없습니다.';
 
  $('groupPrayerRefresh').disabled=!navigator.onLine||syncing;
  measurePrayer();if(typeof requestAnimationFrame==='function')requestAnimationFrame(measurePrayer);
