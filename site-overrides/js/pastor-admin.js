@@ -3,12 +3,12 @@
 const $=UI.$;
 let generation=0,active=false,busy=false,editing=null;
 const online=()=>!!Cloud.session&&!Cloud.offline&&navigator.onLine&&!$('workspace').hidden;
-let scopeSupport=false;
+let scopeSupport=false,classificationSupport=false;
 const departmentLabel=values=>{const scopes=RV.normalizePastorScopes(values);return scopes.includes('*')?'전체 (처부장단 제외)':scopes.join(' + ')};
 const accountScopes=account=>RV.normalizePastorScopes(account.scopes||account.department||'*');
 function selectedScopes(id){return RV.normalizePastorScopes([...$(id).querySelectorAll('input:checked')].map(input=>input.value))}
 function assignScopes(id,values){const selected=RV.normalizePastorScopes(values);for(const input of $(id).querySelectorAll('input'))input.checked=selected.includes(input.value)}
-function scopePayload(scopes){if(scopeSupport)return {scopes};if(scopes.length===1&&['*','1청년처','2청년처','3청년처','4청년처'].includes(scopes[0]))return {department:scopes[0]};throw Error('복수 범위·역할 권한을 저장하려면 로그인 서버를 먼저 최신 버전으로 배포하세요.')}
+function scopePayload(scopes){if(scopes.includes('새가족초원')&&!classificationSupport)throw Error('새가족초원 권한을 지정하려면 로그인 서버를 최신 버전으로 배포하세요.');if(scopeSupport)return {scopes};if(scopes.length===1&&['*','1청년처','2청년처','3청년처','4청년처'].includes(scopes[0]))return {department:scopes[0]};throw Error('복수 범위·역할 권한을 저장하려면 로그인 서버를 먼저 최신 버전으로 배포하세요.')}
 for(const id of ['pastorAccountDepartment','pastorAccountEditDepartment'])$(id).addEventListener('change',event=>{const input=event.target;if(input.type!=='checkbox'||!input.checked)return;for(const other of $(id).querySelectorAll('input'))if(other!==input&&(input.value==='*'||other.value==='*'))other.checked=false});
 
 function controls(){
@@ -66,7 +66,7 @@ async function load(){
  try{
   const result=await Cloud.call('/admin/pastors',{token,action:'list'});
   if(gen!==generation)return;
-  scopeSupport=result.scopeVersion===3;draw(result.accounts);
+  scopeSupport=result.scopeVersion===3;classificationSupport=result.classificationVersion===1;draw(result.accounts);
   status('계정을 선택하면 조회 범위와 로그인 정보를 수정하거나 계정을 삭제할 수 있습니다.');
  }catch(error){if(gen===generation)status(error.message)}
  finally{if(gen===generation){busy=false;controls()}}

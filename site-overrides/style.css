@@ -173,3 +173,5 @@ button.settings-refresh{display:flex;align-items:center;gap:14px;width:100%;text
 .lecture-venue.venue-seminar{background:#CCEFF6;border-color:#45BDD2;color:#1B566C}
 
 .scope-options{border:1px solid #51483d;border-radius:10px;padding:10px 12px;margin:14px 0 0;min-width:0}.scope-options legend{padding:0 5px;font-size:14px;color:var(--muted)}.scope-options label{display:inline-flex;align-items:center;gap:7px;margin:5px 14px 5px 0;font-size:14px;color:var(--cream)}.scope-options input{width:17px;height:17px;margin:0;accent-color:#e8c394;flex:none}.scope-options small{font-size:12px}.pastor-departments{display:flex;flex-wrap:wrap}.pastor-departments button{flex:1 0 100px;min-width:0}
+
+.pastor-person{flex-wrap:wrap}.pastor-original-department{display:block;margin:-4px 0 9px;color:var(--muted);font-size:.8125rem}

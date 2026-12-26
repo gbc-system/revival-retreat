@@ -1,6 +1,6 @@
 /* Bump SW, UI, HTML and asset tags together; regenerate shell.json hashes after every release edit.
    Each release installs and verifies a complete offline shell before activation. */
-const VERSION='63',SCOPE=new URL(self.registration.scope).pathname,CACHE='revival-shell-v'+VERSION+':'+SCOPE;
+const VERSION='64',SCOPE=new URL(self.registration.scope).pathname,CACHE='revival-shell-v'+VERSION+':'+SCOPE;
 const local=path=>new URL(path,self.location.href);
 async function network(request,timeout=7000){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);try{return await fetch(request,{cache:'no-store',signal:controller.signal})}finally{clearTimeout(timer)}}
 async function hash(bytes){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('')}

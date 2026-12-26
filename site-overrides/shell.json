@@ -1,13 +1,13 @@
 {
-  "version": "63",
+  "version": "64",
   "files": [
     {
       "path": "./",
-      "sha256": "87c6a8a45663100222595e3158a5bcfa4bed342af84f389f7eb72fd9ab36f78d"
+      "sha256": "6a1f5037e02e1762472cb22de35e390dd7ef330f861d64408af14e6ac2d3ad60"
     },
     {
       "path": "./admin.html",
-      "sha256": "5115486490ef6c79902e2acb350cc2e823617b94833e38b670793b10bb8ddd9f"
+      "sha256": "1076bdfecb4a781761ff1fba4d4096012509f2740f098e2c582b2ad576c754ae"
     },
     {
       "path": "./admin.webmanifest",
@@ -43,7 +43,7 @@
     },
     {
       "path": "./index.html",
-      "sha256": "87c6a8a45663100222595e3158a5bcfa4bed342af84f389f7eb72fd9ab36f78d"
+      "sha256": "6a1f5037e02e1762472cb22de35e390dd7ef330f861d64408af14e6ac2d3ad60"
     },
     {
       "path": "./js/admin.js",
@@ -55,15 +55,15 @@
     },
     {
       "path": "./js/cloud.js",
-      "sha256": "0e6d4f41faa0679b6e2cbd3aa70c7e91871d0eef425f3feabad0d0d71f998586"
+      "sha256": "37fe23e85d2c2ff5e2eb9dd985e01a0359cb66448f9f059bca4c453b836f8a20"
     },
     {
       "path": "./js/core.js",
-      "sha256": "6175b568d8e969bd89dff5098b7a8fdbac2ba344413531a053a36e9487a4ce46"
+      "sha256": "c2716dd396298135ebf7e5cb5a0aff1030768fa846296b857cf9e4de6c00a7e8"
     },
     {
       "path": "./js/excel.js",
-      "sha256": "93fdde986683f74df39397d2cfff6c250bbc8fd508ce65db64f3c73fced2e083"
+      "sha256": "f2a975fdf1894ee991a507f804ec243b36b665072fa5feaf687c1352a2145e16"
     },
     {
       "path": "./js/login-guard.js",
@@ -91,7 +91,7 @@
     },
     {
       "path": "./js/ui.js",
-      "sha256": "a37168344a7ca75d26948ad55a1ceefe7176ba391f94cf449f2435e0a21b1cbe"
+      "sha256": "fb87db518e16320a39f9297cebb28430c82681926b11a93b8d326f0f13e05349"
     },
     {
       "path": "./js/update.js",
@@ -107,15 +107,15 @@
     },
     {
       "path": "./style.css",
-      "sha256": "099fbafe7963c29b7808f7e0f3f8bfd0db99ab110c3967fba1739bda7c6cea63"
+      "sha256": "5b403026a89b92db0dad4735886bad4ef0ca41c6dc02b39981ba21effcc77cd2"
     },
     {
       "path": "./sw.js",
-      "sha256": "9de2f3f2555ce01884662c3f81d9acb863a07c597824e0e51610130a015c0b0c"
+      "sha256": "5219bf773a1870f33f5c1b0e5bbb0c12b3f55cf66c9be0b176b3c45924eb1696"
     },
     {
       "path": "./update.html",
-      "sha256": "6efe7a9c1cfe222e0fd5d4fdedd2e624fbe9ec1ddd288f14bdc038013f158b47"
+      "sha256": "e647711c4abcc625d195eb0b223e981e365a3983642b9c74cf02e2ffea7cb024"
     },
     {
       "path": "./vendor/fflate-LICENSE",
@@ -155,11 +155,11 @@
     },
     {
       "path": "./pastor.html",
-      "sha256": "4e5b771f40810fd7773b97e44ac982779c20dad95c49da602d7201181db9ae75"
+      "sha256": "f8b2267a8c6ec6ff31afbfc5fdbffbe6a690dd472622aa8dcc920bafac888937"
     },
     {
       "path": "./js/pastor.js",
-      "sha256": "84f1013be4486e3f2ab3fe909e9b4ff500c406dd045d5638a73e13c34ee67610"
+      "sha256": "d04408b251d95b7730448350d24aa7ea55d12a7a78c21d7d7eebbc0e126a9111"
     },
     {
       "path": "./js/pastor-auth.js",
@@ -167,7 +167,7 @@
     },
     {
       "path": "./js/pastor-admin.js",
-      "sha256": "cd6cdd365a14fefd14770e51a67b884730a2c7c73a8e75da2e5d84eaaed87348"
+      "sha256": "f58a76737704f8f624c8f6b68d78543b88e97df8af5a2c624997af665aceef03"
     },
     {
       "path": "./admin-tabs.css",
@@ -183,7 +183,7 @@
     },
     {
       "path": "./pastor-demo.html",
-      "sha256": "759b1ffa09a0d7368ddf2dd95196445f7ae989d0787b2db03db0de96a8ecb62a"
+      "sha256": "f077a4576e11467c74d08e2aa098aca5d95a6331c33e921ba547eac1214e5321"
     },
     {
       "path": "./pastor-demo.css",
