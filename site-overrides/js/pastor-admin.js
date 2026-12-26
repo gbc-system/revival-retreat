@@ -3,12 +3,14 @@
 const $=UI.$;
 let generation=0,active=false,busy=false,editing=null;
 const online=()=>!!Cloud.session&&!Cloud.offline&&navigator.onLine&&!$('workspace').hidden;
-const departmentLabel=value=>value==='*'?'전체 청년처':value;
-function selectedDepartment(id){
- const department=$(id).value;
- if(!['*','1청년처','2청년처','3청년처','4청년처'].includes(department))throw Error('조회할 청년처를 선택하세요.');
- return department;
-}
+let scopeSupport=false;
+const departmentLabel=values=>{const scopes=RV.normalizePastorScopes(values);return scopes.includes('*')?'전체 (처부장단 제외)':scopes.join(' + ')};
+const accountScopes=account=>RV.normalizePastorScopes(account.scopes||account.department||'*');
+function selectedScopes(id){return RV.normalizePastorScopes([...$(id).querySelectorAll('input:checked')].map(input=>input.value))}
+function assignScopes(id,values){const selected=RV.normalizePastorScopes(values);for(const input of $(id).querySelectorAll('input'))input.checked=selected.includes(input.value)}
+function scopePayload(scopes){if(scopeSupport)return {scopes};if(scopes.length===1&&['*','1청년처','2청년처','3청년처','4청년처'].includes(scopes[0]))return {department:scopes[0]};throw Error('복수 범위·역할 권한을 저장하려면 로그인 서버를 먼저 최신 버전으로 배포하세요.')}
+for(const id of ['pastorAccountDepartment','pastorAccountEditDepartment'])$(id).addEventListener('change',event=>{const input=event.target;if(input.type!=='checkbox'||!input.checked)return;for(const other of $(id).querySelectorAll('input'))if(other!==input&&(input.value==='*'||other.value==='*'))other.checked=false});
+
 function controls(){
  for(const id of ['pastorAccountCreate','pastorAccountRefresh','pastorAccountEditSave','pastorAccountDelete'])$(id).disabled=busy||!online();
  $('pastorAccountRows').querySelectorAll('button').forEach(button=>button.disabled=busy||!online());
@@ -26,7 +28,7 @@ function openEditor(account){
  editing={...account};
  $('pastorAccountEditForm').reset();
  $('pastorAccountEditName').value=account.name;
- $('pastorAccountEditDepartment').value=account.department;
+ assignScopes('pastorAccountEditDepartment',accountScopes(account));
  $('pastorAccountEditEnabled').value=account.enabled?'enabled':'disabled';
  $('pastorAccountEditorTitle').textContent=account.name+'님 계정 수정';
  $('pastorAccountEditStatus').textContent='';
@@ -48,7 +50,7 @@ function draw(accounts){
   card.setAttribute('aria-label',account.name+' 계정 수정');
   const head=UI.node('span',undefined,'pastor-account-card-head');
   head.append(UI.node('strong',account.name),UI.node('span',account.enabled?'사용 중':'사용 중지','pastor-account-badge'+(account.enabled?' is-active':'')));
-  const details=UI.node('span',account.enabled?departmentLabel(account.department)+' 조회':'조회 권한이 중지된 계정','pastor-account-card-detail');
+  const details=UI.node('span',account.enabled?departmentLabel(accountScopes(account))+' 조회':'조회 권한이 중지된 계정','pastor-account-card-detail');
   const bottom=UI.node('span',undefined,'pastor-account-card-bottom');
   bottom.append(UI.node('span',account.updated?'최근 수정 '+new Date(account.updated*1000).toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric'}):''),UI.node('span','계정·조회 범위 수정'));
   card.append(head,details,bottom);
@@ -64,7 +66,7 @@ async function load(){
  try{
   const result=await Cloud.call('/admin/pastors',{token,action:'list'});
   if(gen!==generation)return;
-  draw(result.accounts);
+  scopeSupport=result.scopeVersion===3;draw(result.accounts);
   status('계정을 선택하면 조회 범위와 로그인 정보를 수정하거나 계정을 삭제할 수 있습니다.');
  }catch(error){if(gen===generation)status(error.message)}
  finally{if(gen===generation){busy=false;controls()}}
@@ -81,7 +83,7 @@ $('pastorAccountForm').onsubmit=async event=>{
  let department;
  try{
   checkPassword(pass,$('pastorAccountConfirm').value,true);
-  department=selectedDepartment('pastorAccountDepartment');
+  department=selectedScopes('pastorAccountDepartment');scopePayload(department);
  }catch(error){status(error.message);return}
  if(!confirm(name+'님에게 '+departmentLabel(department)+'의 공유 허용 나눔을 조회하는 권한을 부여할까요?'))return;
  busy=true;
@@ -89,7 +91,7 @@ $('pastorAccountForm').onsubmit=async event=>{
  try{
   const salt=RV.random(16),credential=await PastorAuth.credential(pass,Cloud.config.event,salt);
   if(gen!==generation||!online())return;
-  await Cloud.call('/admin/pastors',{token,action:'create',name,department,salt,credential});
+  await Cloud.call('/admin/pastors',{token,action:'create',name,...scopePayload(department),salt,credential});
   if(gen!==generation)return;
   $('pastorAccountForm').reset();
   $('pastorCreateSection').open=false;
@@ -112,16 +114,16 @@ $('pastorAccountEditForm').onsubmit=async event=>{
  try{
   if(!name||name.length>80)throw Error('성명을 1~80자로 입력하세요.');
   checkPassword(pass,again,false);
-  department=selectedDepartment('pastorAccountEditDepartment');
-  if(name===account.name&&department===account.department&&enabled===account.enabled&&!pass)throw Error('변경한 내용이 없습니다.');
+  department=selectedScopes('pastorAccountEditDepartment');scopePayload(department);
+  if(name===account.name&&JSON.stringify(department)===JSON.stringify(accountScopes(account))&&enabled===account.enabled&&!pass)throw Error('변경한 내용이 없습니다.');
  }catch(error){$('pastorAccountEditStatus').textContent=error.message;return}
- const changes=[name!==account.name?'성명 변경':'',department!==account.department?'조회 범위 '+departmentLabel(department):'',pass?'비밀번호 변경':'',enabled!==account.enabled?(enabled?'조회 권한 다시 부여':'조회 권한 중지'):''].filter(Boolean);
+ const changes=[name!==account.name?'성명 변경':'',JSON.stringify(department)!==JSON.stringify(accountScopes(account))?'조회 범위 '+departmentLabel(department):'',pass?'비밀번호 변경':'',enabled!==account.enabled?(enabled?'조회 권한 다시 부여':'조회 권한 중지'):''].filter(Boolean);
  if(!confirm(account.name+'님 계정의 '+changes.join(' · ')+'을 저장할까요?'))return;
  busy=true;
  controls();
  $('pastorAccountEditStatus').textContent='수정 내용을 저장하고 있습니다.';
  try{
-  const data={token,action:'update',username:account.username,revision:account.revision,name,enabled,department};
+  const data={token,action:'update',username:account.username,revision:account.revision,name,enabled,...scopePayload(department)};
   if(pass){data.salt=RV.random(16);data.credential=await PastorAuth.credential(pass,Cloud.config.event,data.salt)}
   if(gen!==generation||!online())return;
   await Cloud.call('/admin/pastors',data);

@@ -1,13 +1,13 @@
 {
-  "version": "62",
+  "version": "63",
   "files": [
     {
       "path": "./",
-      "sha256": "e8e721a003edc24a598fee0704744d4fe6a4d5fed4ae7015f24d4d30c4292965"
+      "sha256": "87c6a8a45663100222595e3158a5bcfa4bed342af84f389f7eb72fd9ab36f78d"
     },
     {
       "path": "./admin.html",
-      "sha256": "9418f8dcde8033f6ea265b35f9bb2e476ea1c7aec5c8ae8914c7c723f213f589"
+      "sha256": "5115486490ef6c79902e2acb350cc2e823617b94833e38b670793b10bb8ddd9f"
     },
     {
       "path": "./admin.webmanifest",
@@ -43,11 +43,11 @@
     },
     {
       "path": "./index.html",
-      "sha256": "e8e721a003edc24a598fee0704744d4fe6a4d5fed4ae7015f24d4d30c4292965"
+      "sha256": "87c6a8a45663100222595e3158a5bcfa4bed342af84f389f7eb72fd9ab36f78d"
     },
     {
       "path": "./js/admin.js",
-      "sha256": "3188d4031c0260703eb2fa4b8e6c777059b49eb95f35e59d807acbf091be8918"
+      "sha256": "6e7ccd56916ff4eb91474b4fc1f5df9f09dc312ded8bcffa60050e58abdf3039"
     },
     {
       "path": "./js/attendee.js",
@@ -55,15 +55,15 @@
     },
     {
       "path": "./js/cloud.js",
-      "sha256": "8d2c40049e625305e1e8c397e13edc59ae62491bbd24d9f22a1343f51e656117"
+      "sha256": "0e6d4f41faa0679b6e2cbd3aa70c7e91871d0eef425f3feabad0d0d71f998586"
     },
     {
       "path": "./js/core.js",
-      "sha256": "f47ca23ef84fa8b42ef341f2d73fab70e4c69b1cfa0e42a148fddc3c203cbd5f"
+      "sha256": "6175b568d8e969bd89dff5098b7a8fdbac2ba344413531a053a36e9487a4ce46"
     },
     {
       "path": "./js/excel.js",
-      "sha256": "5230f97a051a3dc6574ffaa8a90130a356d9aef7a701fbfe008ab4543225462f"
+      "sha256": "93fdde986683f74df39397d2cfff6c250bbc8fd508ce65db64f3c73fced2e083"
     },
     {
       "path": "./js/login-guard.js",
@@ -79,7 +79,7 @@
     },
     {
       "path": "./js/prayer.js",
-      "sha256": "e3d1246a3c0bb998c2c7fb032e609be79581022974032adc3b8d1ba8ff2a9d86"
+      "sha256": "aaf204e2384cdf3eb9c761825241fc04bef7647bc02498783232860aa4da9c8c"
     },
     {
       "path": "./js/schedule.js",
@@ -91,7 +91,7 @@
     },
     {
       "path": "./js/ui.js",
-      "sha256": "06f77230290c61b44f91fafcbe0806adaf05c365ab26ff80afabf62b84057dea"
+      "sha256": "a37168344a7ca75d26948ad55a1ceefe7176ba391f94cf449f2435e0a21b1cbe"
     },
     {
       "path": "./js/update.js",
@@ -107,15 +107,15 @@
     },
     {
       "path": "./style.css",
-      "sha256": "f4b6fc7c8d6774f74c14f996003b3afa3238db833e2d10161b43f9a904da0172"
+      "sha256": "099fbafe7963c29b7808f7e0f3f8bfd0db99ab110c3967fba1739bda7c6cea63"
     },
     {
       "path": "./sw.js",
-      "sha256": "b084e321a5a0e8b24af86aa8169920f55d11f078b5314294513c7d3064720b3c"
+      "sha256": "9de2f3f2555ce01884662c3f81d9acb863a07c597824e0e51610130a015c0b0c"
     },
     {
       "path": "./update.html",
-      "sha256": "239c410df99b2686834fbaaae45f55088333eac0ca337fae789877ade8a0d11b"
+      "sha256": "6efe7a9c1cfe222e0fd5d4fdedd2e624fbe9ec1ddd288f14bdc038013f158b47"
     },
     {
       "path": "./vendor/fflate-LICENSE",
@@ -155,11 +155,11 @@
     },
     {
       "path": "./pastor.html",
-      "sha256": "8682d6708b3e3f251522f68fd6ee13576597185f6d456499326b3e974183ed4e"
+      "sha256": "4e5b771f40810fd7773b97e44ac982779c20dad95c49da602d7201181db9ae75"
     },
     {
       "path": "./js/pastor.js",
-      "sha256": "43eb511eaaa69fd06705646e5834ea6906434dd66135d7be6b11747382098e70"
+      "sha256": "84f1013be4486e3f2ab3fe909e9b4ff500c406dd045d5638a73e13c34ee67610"
     },
     {
       "path": "./js/pastor-auth.js",
@@ -167,7 +167,7 @@
     },
     {
       "path": "./js/pastor-admin.js",
-      "sha256": "5cbb54b19a46d9882941d46a424d846720980e1730e739e8d092b792906ef29c"
+      "sha256": "cd6cdd365a14fefd14770e51a67b884730a2c7c73a8e75da2e5d84eaaed87348"
     },
     {
       "path": "./admin-tabs.css",
@@ -183,7 +183,7 @@
     },
     {
       "path": "./pastor-demo.html",
-      "sha256": "cc3af12e875697119c416091f1985e100700e233689ce80003dce60e4e17e349"
+      "sha256": "759b1ffa09a0d7368ddf2dd95196445f7ae989d0787b2db03db0de96a8ecb62a"
     },
     {
       "path": "./pastor-demo.css",
