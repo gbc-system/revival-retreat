@@ -4,14 +4,14 @@ const R={SCHEMA:1,CHUNK:800,MAX_PARTS:1024,MAX_PACKED:3000000};
 R.LECTURE_TIMES=Object.freeze({1:'1월 9일 09:40~10:40',2:'1월 9일 10:50~11:50'});R.lectureTime=slot=>R.LECTURE_TIMES[slot]||'';
 R.LECTURE_CATALOG={
  1:[
-  {id:'RV_CAT_1_01',name:'투자 얼마나 알아봤니? - 최욱일 위원장님 (현 퀀텀앤 뱅가드 인베스트 대표)',place:'신대강당'},
-  {id:'RV_CAT_1_02',name:'직장 필승 가이드 - 정강일 처장님 (전 삼성전자 상무)',place:'큰 세미나실'},
-  {id:'RV_CAT_1_03',name:'연애하고 싶은 사람 모여라 - 오명철 목사님 (현 강청 총괄)',place:'작은 세미나실'}
+  {id:'RV_CAT_1_01',name:'투자 얼마나 알아봤니? - 최욱일 위원장님 (현 퀀텀앤 뱅가드 인베스트 대표)',place:'강당동 2층 신대강당'},
+  {id:'RV_CAT_1_02',name:'직장 필승 가이드 - 정강일 처장님 (전 삼성전자 상무)',place:'강당동 1층 신세미나실'},
+  {id:'RV_CAT_1_03',name:'연애하고 싶은 사람 모여라 - 오명철 목사님 (현 강청 총괄)',place:'본관 1층 세미나실'}
  ],
  2:[
-  {id:'S2_RV_CAT_2_01',name:'결혼하고 싶은 사람 모여라 - 오명철 목사님 (현 강청 총괄)',place:'작은 세미나실'},
-  {id:'S2_RV_CAT_2_02',name:'사회생활 만렙 찍기 - 최영조 부장님 (현 삼진제약(주) 사업운영실 이사)',place:'신대강당'},
-  {id:'S2_RV_CAT_2_03',name:'주신 길(진로)과 목표(비전)로 살아나라 - 김원석 처장님 (현 연세대 지구시스템과학과 교수)',place:'큰 세미나실'}
+  {id:'S2_RV_CAT_2_01',name:'결혼하고 싶은 사람 모여라 - 오명철 목사님 (현 강청 총괄)',place:'본관 1층 세미나실'},
+  {id:'S2_RV_CAT_2_02',name:'사회생활 만렙 찍기 - 최영조 부장님 (현 삼진제약(주) 사업운영실 이사)',place:'강당동 2층 신대강당'},
+  {id:'S2_RV_CAT_2_03',name:'주신 길(진로)과 목표(비전)로 살아나라 - 김원석 처장님 (현 연세대 지구시스템과학과 교수)',place:'강당동 1층 신세미나실'}
  ]
 };
 const lectureNameKey=value=>String(value||'').normalize('NFC').replace(/\s/g,'').replace(/[–—]/g,'-');
