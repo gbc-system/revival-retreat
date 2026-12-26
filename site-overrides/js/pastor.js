@@ -15,19 +15,19 @@ function resetTimer(){clearTimeout(timer);if(session)timer=setTimeout(()=>lock('
 function lock(message='로그아웃했습니다.'){generation++;session=null;record=null;rows=[];departments=[];unassigned=0;viewState='idle';lastAttempt=0;busy=false;clearTimeout(timer);$('pastorLogin').reset();$('myInfo').hidden=true;$('pastorGate').hidden=false;$('pastorRows').replaceChildren();document.querySelectorAll('[data-department]').forEach(button=>{button.hidden=true;button.disabled=true});$('pastorSearch').value='';$('pastorStatus').textContent='';$('pastorWho').textContent='목회자 전용';$('pastorLoginStatus').textContent=message;$('pastorLoginButton').disabled=false;}
 function render(){
  const q=$('pastorSearch').value.trim().replace(/\s/g,'').toLowerCase(),sort=$('pastorSort').value;
- const current=rows.filter(r=>(dept==='__all'||RV.pastorDivision(r)===dept||RV.rolesFor(r).includes(dept))&&(!q||(r.name+r.group).replace(/\s/g,'').toLowerCase().includes(q)));
+ const current=rows.filter(r=>(dept==='__all'||RV.pastorDivision(r)===dept)&&(!q||(r.name+r.group).replace(/\s/g,'').toLowerCase().includes(q)));
  current.sort(sort==='name'?(a,b)=>a.name.localeCompare(b.name,'ko'):sort==='group'?(a,b)=>a.group.localeCompare(b.group,'ko',{numeric:true}):(a,b)=>b.updated-a.updated);
  $('pastorCount').textContent=dept?(dept==='__all'?'모아보기':dept)+' · '+current.length+'명의 나눔':'조회 범위가 지정되지 않았습니다.';$('pastorRows').replaceChildren();
  const tabs=document.querySelector('.pastor-departments');tabs.replaceChildren();
- for(const scope of departments.length>1?['__all',...departments]:departments){const b=UI.node('button',scope==='__all'?'모아보기':scope);b.type='button';b.dataset.department=scope;b.setAttribute('aria-pressed',String(scope===dept));b.append(UI.node('span',String(rows.filter(r=>scope==='__all'||RV.pastorDivision(r)===scope||RV.rolesFor(r).includes(scope)).length)));b.onclick=()=>{dept=scope;$('pastorSearch').value='';render()};tabs.append(b)}
- for(const r of current){const card=UI.node('article',undefined,'pastor-reflection'),head=UI.node('div',undefined,'pastor-person');head.append(UI.node('h3',r.name),UI.node('span',r.group,'pastor-group'));card.append(head);if(RV.pastorDivision(r)==='새가족초원'){head.append(UI.node('span','새가족초원','pastor-group'));if(r.department)card.append(UI.node('small','나이 기준 '+r.department,'pastor-original-department'))}if(r.text.length>160||r.text.split('\n').length>4){const details=UI.node('details',undefined,'pastor-long-note');details.append(UI.node('summary',r.text.slice(0,100).trim()+'… · 전체 보기'),UI.node('p',r.text));card.append(details)}else card.append(UI.node('p',r.text));card.append(UI.node('small',displayTime(r.updated)+' 작성','pastor-note-date'));$('pastorRows').append(card)}
+ for(const scope of departments.length>1?['__all',...departments]:departments){const b=UI.node('button',scope==='__all'?'모아보기':scope);b.type='button';b.dataset.department=scope;b.setAttribute('aria-pressed',String(scope===dept));b.append(UI.node('span',String(rows.filter(r=>scope==='__all'||RV.pastorDivision(r)===scope).length)));b.onclick=()=>{dept=scope;$('pastorSearch').value='';render()};tabs.append(b)}
+ for(const r of current){const card=UI.node('article',undefined,'pastor-reflection'),head=UI.node('div',undefined,'pastor-person');head.append(UI.node('h3',r.name),UI.node('span',r.group,'pastor-group'));card.append(head);head.append(UI.node('span',RV.pastorDivision(r),'pastor-group'));if(r.text.length>160||r.text.split('\n').length>4){const details=UI.node('details',undefined,'pastor-long-note');details.append(UI.node('summary',r.text.slice(0,100).trim()+'… · 전체 보기'),UI.node('p',r.text));card.append(details)}else card.append(UI.node('p',r.text));card.append(UI.node('small',displayTime(r.updated)+' 작성','pastor-note-date'));$('pastorRows').append(card)}
  if(!current.length){
   const message=viewState==='failed'?'새로 확인을 눌러 다시 시도해 주세요.'
    :viewState!=='ready'?'나눔을 확인하는 중입니다.'
    :q?'검색 결과가 없습니다.':'이 조회 범위에 표시할 나눔이 아직 없습니다.';
   $('pastorRows').append(UI.node('p',message,'schedule-empty'));
  }
- $('pastorUnassigned').textContent=unassigned?'청년처 미기재 '+unassigned+'건은 목록에서 제외되어 있습니다. 운영진에게 청년처 등록을 요청해 주세요.':'';
+ $('pastorUnassigned').textContent=unassigned?'소속 미기재·확인 필요 '+unassigned+'건은 목록에서 제외되어 있습니다. 운영진에게 소속 등록을 요청해 주세요.':'';
  updateRefreshButton();
 }
 function updateRefreshButton(){

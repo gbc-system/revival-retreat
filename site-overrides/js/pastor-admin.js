@@ -8,7 +8,7 @@ const departmentLabel=values=>{const scopes=RV.normalizePastorScopes(values);ret
 const accountScopes=account=>RV.normalizePastorScopes(account.scopes||account.department||'*');
 function selectedScopes(id){return RV.normalizePastorScopes([...$(id).querySelectorAll('input:checked')].map(input=>input.value))}
 function assignScopes(id,values){const selected=RV.normalizePastorScopes(values);for(const input of $(id).querySelectorAll('input'))input.checked=selected.includes(input.value)}
-function scopePayload(scopes){if(scopes.includes('새가족초원')&&!classificationSupport)throw Error('새가족초원 권한을 지정하려면 로그인 서버를 최신 버전으로 배포하세요.');if(scopeSupport)return {scopes};if(scopes.length===1&&['*','1청년처','2청년처','3청년처','4청년처'].includes(scopes[0]))return {department:scopes[0]};throw Error('복수 범위·역할 권한을 저장하려면 로그인 서버를 먼저 최신 버전으로 배포하세요.')}
+function scopePayload(scopes){if(scopes.includes('새가족초원')&&!classificationSupport)throw Error('새가족초원 권한을 지정하려면 로그인 서버를 최신 버전으로 배포하세요.');if(scopeSupport)return {scopes};if(scopes.length===1&&['*','1청년처','2청년처','3청년처','4청년처'].includes(scopes[0]))return {department:scopes[0]};throw Error('복수 소속 조회 권한을 저장하려면 로그인 서버를 먼저 최신 버전으로 배포하세요.')}
 for(const id of ['pastorAccountDepartment','pastorAccountEditDepartment'])$(id).addEventListener('change',event=>{const input=event.target;if(input.type!=='checkbox'||!input.checked)return;for(const other of $(id).querySelectorAll('input'))if(other!==input&&(input.value==='*'||other.value==='*'))other.checked=false});
 
 function controls(){
