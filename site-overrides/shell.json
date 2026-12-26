@@ -1,13 +1,13 @@
 {
-  "version": "61",
+  "version": "62",
   "files": [
     {
       "path": "./",
-      "sha256": "1fde37df97db9e79d6bc585322e27369f55345eaeab238fe3a214d2ad27540de"
+      "sha256": "e8e721a003edc24a598fee0704744d4fe6a4d5fed4ae7015f24d4d30c4292965"
     },
     {
       "path": "./admin.html",
-      "sha256": "7499adac1a8b6ba08793cbe8374041990820cf0f7f5e8764c3af64a08540c61e"
+      "sha256": "9418f8dcde8033f6ea265b35f9bb2e476ea1c7aec5c8ae8914c7c723f213f589"
     },
     {
       "path": "./admin.webmanifest",
@@ -43,7 +43,7 @@
     },
     {
       "path": "./index.html",
-      "sha256": "1fde37df97db9e79d6bc585322e27369f55345eaeab238fe3a214d2ad27540de"
+      "sha256": "e8e721a003edc24a598fee0704744d4fe6a4d5fed4ae7015f24d4d30c4292965"
     },
     {
       "path": "./js/admin.js",
@@ -91,7 +91,7 @@
     },
     {
       "path": "./js/ui.js",
-      "sha256": "6fc0f6d7d68d38b5087b2e32f882a8d5702742cbf731ed3904928a4c6b85267d"
+      "sha256": "06f77230290c61b44f91fafcbe0806adaf05c365ab26ff80afabf62b84057dea"
     },
     {
       "path": "./js/update.js",
@@ -107,15 +107,15 @@
     },
     {
       "path": "./style.css",
-      "sha256": "4db70fdffcfbc4ab2f58371477cba270515a1788b691fe45deb3d1d53b252e90"
+      "sha256": "f4b6fc7c8d6774f74c14f996003b3afa3238db833e2d10161b43f9a904da0172"
     },
     {
       "path": "./sw.js",
-      "sha256": "4f1fb3b78eb3c63dbd1941bfb1fdaf3b978e74592992335f55becce67a5f895d"
+      "sha256": "b084e321a5a0e8b24af86aa8169920f55d11f078b5314294513c7d3064720b3c"
     },
     {
       "path": "./update.html",
-      "sha256": "74162008f89f8ba44acd7072a6cfb0cfa846ce2aa477b0de1e2a593b0a268ec2"
+      "sha256": "239c410df99b2686834fbaaae45f55088333eac0ca337fae789877ade8a0d11b"
     },
     {
       "path": "./vendor/fflate-LICENSE",
@@ -155,7 +155,7 @@
     },
     {
       "path": "./pastor.html",
-      "sha256": "c4091c88dfd9ecfed48c3978ed3959e6150803937987e940a66465a43e17fec3"
+      "sha256": "8682d6708b3e3f251522f68fd6ee13576597185f6d456499326b3e974183ed4e"
     },
     {
       "path": "./js/pastor.js",
@@ -183,7 +183,7 @@
     },
     {
       "path": "./pastor-demo.html",
-      "sha256": "3d975b38ccc2dd1c410c9277a76006781f37d2b3b4abb0e2ea91c21c478f2d8c"
+      "sha256": "cc3af12e875697119c416091f1985e100700e233689ce80003dce60e4e17e349"
     },
     {
       "path": "./pastor-demo.css",
