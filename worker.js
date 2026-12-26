@@ -13,7 +13,7 @@ const aad=(event,registry,hash)=>te.encode(canonical(['RV-SERVER-1',event,regist
 async function encrypt(key,value,additionalData){const iv=crypto.getRandomValues(new Uint8Array(12));return {iv:b64(iv),ciphertext:b64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData},key,te.encode(JSON.stringify(value)))))};}
 async function decrypt(key,row,event,registry,hash){const b=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(row.iv),additionalData:aad(event,registry,hash)},key,unb64(row.ciphertext));return JSON.parse(td.decode(b))}
 const generic='성명과 전화번호 뒤 4자리를 확인해 주세요.';
-function response(request,env,data,status=200){const origin=request.headers.get('Origin'),headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin','X-Content-Type-Options':'nosniff'};if(origin===env.APP_ORIGIN)headers['Access-Control-Allow-Origin']=origin;if(status===429)headers['Retry-After']='900';return new Response(JSON.stringify(data),{status,headers})}
+function response(request,env,data,status=200){const origin=request.headers.get('Origin'),headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin','X-Content-Type-Options':'nosniff'};if(origin===env.APP_ORIGIN)headers['Access-Control-Allow-Origin']=origin;if(status===429)headers['Retry-After']='900';return new Response(JSON.stringify({...data,scopeVersion:3,roleVersion:1}),{status,headers})}
 async function body(request,max){const n=Number(request.headers.get('Content-Length')||0);ensure(n<=max,'size');ensure((request.headers.get('Content-Type')||'').startsWith('application/json'),'type');const reader=request.body?.getReader();ensure(reader,'body');let chunks=[],size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max){await reader.cancel();throw Error('size')}chunks.push(value)}const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length}return JSON.parse(td.decode(bytes))}
 async function budget(db,key,max,seconds,now){const bucket=key+':'+Math.floor(now/seconds),expires=(Math.floor(now/seconds)+1)*seconds;const r=await db.prepare('INSERT INTO login_limits(bucket, attempts, expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts').bind(bucket,expires).first();return r.attempts<=max}
 async function verifyRegistration(packet,config){const p=packet?.payload;ensure(p&&typeof packet.signature==='string','signature');const k=await crypto.subtle.importKey('jwk',config.pub,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);ensure(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},k,unb64(packet.signature),te.encode('REVIVAL1:'+canonical(p))),'signature');ensure(p.event===config.event&&p.baseId===config.baseId,'event');ensure(Number.isSafeInteger(p.version)&&p.version>=1&&/^[\w-]{22}$/.test(p.registry),'version');ensure(Number.isSafeInteger(p.issuedAt)&&Math.abs(Date.now()-p.issuedAt)<20*60*1000,'expired');return p}
@@ -178,8 +178,12 @@ async function prayerIdentity(db,config,code,context=null){
  ensure(priv.id===initial.private.id&&!priv.cancelled&&typeof priv.group==='string'&&priv.group&&typeof priv.name==='string','prayer-auth');
  const release=latest.release||initial.release||bundle.config.release;
  const groupPatch=latest.resourcePatch?.groups||{},groupInfo=Object.hasOwn(groupPatch,priv.group)?groupPatch[priv.group]:initial.resources?.groups?.[priv.group];
- return {locator,group:priv.group,groupName:groupInfo?.name||priv.group,department:priv.department||'',name:priv.name,publication:context.publication,released:release?.mode!=='scheduled'||Date.now()>=Date.parse(release.at),context};
+ return {locator,group:priv.group,groupName:groupInfo?.name||priv.group,department:priv.department||'',roles:reflectionRoles(priv),name:priv.name,publication:context.publication,released:release?.mode!=='scheduled'||Date.now()>=Date.parse(release.at),context};
 }
+const reflectionRoleNames=['초원지기단','임원','처부장단'];
+function reflectionRoles(person){const values=Array.isArray(person.roles)?person.roles:typeof person.roles==='string'?person.roles.split(/[,，;·/]+/):[];const found=new Set(values.map(v=>String(v).trim()));if(person.department==='처부장단')found.add('처부장단');return reflectionRoleNames.filter(role=>found.has(role))}
+const officialsOnly=person=>reflectionRoles(person).includes('처부장단');
+const sameReflectionAudience=(a,b)=>officialsOnly(a)?officialsOnly(b):!officialsOnly(b)&&a.group===b.group;
 async function prayerEnabled(db,event){const row=await db.prepare('SELECT enabled FROM prayer_features WHERE event=?').bind(event).first();return row?row.enabled===1:true}
 const prayerAAD=(event,locator)=>te.encode(canonical(['RV-PRAYER-1',event,locator]));
 async function prayerValue(row,keys,event){if(!row)return {revision:0,visibility:'private',text:'',updated:0};let value={text:''};if(row.shared&&row.iv&&row.ciphertext){const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(row.iv),additionalData:prayerAAD(event,row.locator)},keys.aes,unb64(row.ciphertext));value=JSON.parse(td.decode(bytes))}return {revision:row.revision,visibility:row.shared?'group':'private',text:value.text||'',name:value.name||'',pastorConsent:row.shared===1&&value.pastorConsent===true&&value.consentVersion===1,updated:row.updated}}
@@ -188,12 +192,13 @@ async function prayerRoute(request,env,config,keys,now){
  if(p.event!==config.event)return response(request,env,{error:'다른 수련회의 요청입니다.'},403);
  let who;try{who=await prayerIdentity(env.DB,config,p.code)}catch{return response(request,env,{error:'기도제목을 확인하려면 온라인에서 다시 로그인해 주세요.'},401)}
  if(!await budget(env.DB,'prayer:'+config.event+':'+who.locator,120,900,now))return response(request,env,{error:'기도제목을 자주 확인했습니다. 잠시 후 다시 확인해 주세요.'},429);
+ if(officialsOnly(who)&&p.roleVersion!==1)return response(request,env,{error:'처부장단 나눔은 새 화면 적용 후 이용해 주세요.'},409);
  const enabled=await prayerEnabled(env.DB,config.event);
  let row=await env.DB.prepare('SELECT * FROM prayer_notes WHERE event=? AND locator=?').bind(config.event,who.locator).first();
  if(p.action==='save'){
   if(!enabled)return response(request,env,{error:'관리자가 공유 기능을 껐습니다. 기도제목은 이 기기에 보관됩니다.',disabled:true},409);
   if(!['private','group'].includes(p.visibility)||typeof p.text!=='string'||p.text.length>1000||(p.visibility==='group'&&!p.text.trim())||!Number.isSafeInteger(p.revision)||p.revision<0||!/^[\w-]{22}$/.test(p.changeId||''))return response(request,env,{error:'기도제목과 공유 설정을 확인해 주세요.'},400);
-  const pastorConsent=p.visibility==='group'&&p.pastorConsent===true;
+  const pastorConsent=!officialsOnly(who)&&p.visibility==='group'&&p.pastorConsent===true;
   const digest=await sha(canonical([p.visibility,p.visibility==='group'?p.text.trim():'',pastorConsent]));
   const retry=row?.change_id===p.changeId&&row.digest===digest;
   if(!retry){
@@ -212,44 +217,51 @@ async function prayerRoute(request,env,config,keys,now){
   // Only current directory members are candidates. A stale publication binding
   // alone does not hide a note: authenticate its author against the current,
   // server-selected publication before carrying an unchanged-group binding over.
-  const result=await env.DB.prepare('SELECT n.*,l.lookup_hash AS current_lookup_hash,l.iv AS current_login_iv,l.ciphertext AS current_login_ciphertext FROM prayer_notes n JOIN login_rows l ON l.registry=? AND l.locator=n.locator WHERE n.event=? AND n.group_id=? AND n.shared=1 AND n.locator<>? ORDER BY n.updated DESC LIMIT 2000').bind(who.publication,config.event,who.group,who.locator).all();
+  const query='SELECT n.*,l.lookup_hash AS current_lookup_hash,l.iv AS current_login_iv,l.ciphertext AS current_login_ciphertext FROM prayer_notes n JOIN login_rows l ON l.registry=? AND l.locator=n.locator WHERE n.event=?'+(officialsOnly(who)?'':' AND n.group_id=?')+' AND n.shared=1 AND n.locator<>? ORDER BY n.updated DESC LIMIT 2000';
+  const args=officialsOnly(who)?[who.publication,config.event,who.locator]:[who.publication,config.event,who.group,who.locator];
+  const result=await env.DB.prepare(query).bind(...args).all();
   for(const item of result.results){
-   if(item.publication!==who.publication){
-    let author;try{const login=await decrypt(keys.aes,{iv:item.current_login_iv,ciphertext:item.current_login_ciphertext},config.event,who.publication,item.current_lookup_hash);author=await prayerIdentity(env.DB,config,login.code,who.context)}catch{continue}
-    if(author.locator!==item.locator||author.group!==who.group)continue;
-    const linked=await env.DB.prepare('UPDATE prayer_notes SET publication=? WHERE event=? AND locator=? AND revision=? AND shared=1 AND group_id=? AND publication=? AND EXISTS(SELECT 1 FROM admin_vaults WHERE event=? AND publication_id=?)').bind(who.publication,config.event,item.locator,item.revision,who.group,item.publication,config.event,who.publication).run();
+   let author;try{const login=await decrypt(keys.aes,{iv:item.current_login_iv,ciphertext:item.current_login_ciphertext},config.event,who.publication,item.current_lookup_hash);author=await prayerIdentity(env.DB,config,login.code,who.context)}catch{continue}
+   if(author.locator!==item.locator||!author.released||!sameReflectionAudience(who,author))continue;
+   if(item.publication!==who.publication||item.group_id!==author.group){
+    const linked=await env.DB.prepare('UPDATE prayer_notes SET publication=?,group_id=? WHERE event=? AND locator=? AND revision=? AND shared=1 AND group_id=? AND publication=? AND EXISTS(SELECT 1 FROM admin_vaults WHERE event=? AND publication_id=?)').bind(who.publication,author.group,config.event,item.locator,item.revision,item.group_id,item.publication,config.event,who.publication).run();
     if(!linked.meta?.changes)continue;
    }
-   const value=await prayerValue(item,keys,config.event);rows.push({name:value.name,text:value.text,updated:value.updated});
+   const value=await prayerValue(item,keys,config.event);rows.push({name:author.name,text:value.text,updated:value.updated});
   }
  }
  // Do not return a list evaluated against a publication replaced mid-request.
  const activeNow=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
  if(activeNow?.publication_id!==who.publication)return response(request,env,{error:'배정 정보가 갱신되었습니다. 최신 배정을 확인한 뒤 기도제목을 다시 확인해 주세요.'},409);
- return response(request,env,{enabled,released:who.released,group:who.group,publication:who.publication,own:enabled?await prayerValue(row,keys,config.event):null,rows,checkedAt:now});
+ return response(request,env,{enabled,released:who.released,group:who.group,audience:officialsOnly(who)?'officials':'group',publication:who.publication,own:enabled?await prayerValue(row,keys,config.event):null,rows,checkedAt:now});
 }
 
 // Pastor credentials grant read-only access to explicitly consented reflections.
 const pastorDepartments=['1청년처','2청년처','3청년처','4청년처'];
-const validPastorDepartment=value=>value==='*'||pastorDepartments.includes(value);
-const allowedPastorDepartments=account=>account.department==='*'?[...pastorDepartments]:pastorDepartments.filter(department=>department===account.department);
+const pastorScopeNames=[...pastorDepartments,'초원지기단','임원'];
+function scopeSelection(value){const values=value==='*'?['*']:Array.isArray(value)?value:[value];if(!values.length||values.length>7||!values.every(v=>v==='*'||pastorScopeNames.includes(v)))throw Error('scope');return values.includes('*')?['*']:pastorScopeNames.filter(v=>values.includes(v))}
+function accountSelection(account){try{return scopeSelection(account.department?.startsWith('[')?JSON.parse(account.department):account.department||'*')}catch{return []}}
+function accountScopes(account){const scopes=accountSelection(account);return scopes.includes('*')?[...pastorScopeNames]:scopes}
+function scopeStorage(p,current){if(p.scopes===undefined&&p.department===undefined&&current)return current.department;if(p.scopes===undefined&&p.department!==undefined&&(typeof p.department!=='string'||!['*',...pastorDepartments].includes(p.department)))throw Error('scope');const selected=scopeSelection(p.scopes===undefined?p.department:p.scopes);return selected.length===1?selected[0]:JSON.stringify(selected)}
+const allowedPastorDepartments=account=>accountScopes(account).filter(v=>pastorDepartments.includes(v));
+
 const pastorUsername=v=>typeof v==='string'&&/^[a-z0-9][a-z0-9_-]{2,39}$/.test(v);
 const pastorHash=(keys,event,username,token)=>mac(keys.hmac,canonical(['RV-PASTOR-AUTH-1',event,username,token]));
 async function managePastors(request,env,config,keys,now,p){
  if(p.action==='list'){
   const result=await env.DB.prepare('SELECT username,name,department,enabled,revision,updated FROM pastor_accounts WHERE event=? ORDER BY updated DESC LIMIT 50').bind(config.event).all();
-  return response(request,env,{accounts:result.results.map(r=>({...r,enabled:r.enabled===1}))});
+  return response(request,env,{accounts:result.results.map(r=>({...r,scopes:accountSelection(r),enabled:r.enabled===1}))});
  }
  if(p.action==='create'&&!p.username)p.username='pastor_'+b64(crypto.getRandomValues(new Uint8Array(12))).toLowerCase();
  if(!pastorUsername(p.username))return response(request,env,{error:'계정 정보를 확인하세요.'},400);
  if(p.action==='create'){
-  if(!validPastorDepartment(p.department))return response(request,env,{error:'조회할 청년처를 선택해 주세요. 최신 운영진 화면에서 다시 등록하세요.'},400);
+  let department;try{department=scopeStorage(p)}catch{return response(request,env,{error:'조회 범위를 하나 이상 선택하세요. 처부장단은 목회자 조회 대상이 아닙니다.'},400);}
   if(typeof p.name!=='string'||!p.name.trim()||p.name.trim().length>80||!/^[\w-]{22}$/.test(p.salt||'')||!/^[\w-]{43}$/.test(p.credential||''))return response(request,env,{error:'목회자 이름과 로그인 정보를 확인하세요.'},400);
   const name=p.name.normalize('NFC').trim().replace(/\s+/g,' '),all=await env.DB.prepare('SELECT name,enabled FROM pastor_accounts WHERE event=? LIMIT 50').bind(config.event).all();
   if(all.results.some(a=>a.enabled===1&&normalizeName(a.name)===normalizeName(name)))return response(request,env,{error:'같은 성명으로 사용 중인 목회자 계정이 있습니다. 기존 계정을 확인하거나 구분할 수 있는 성명으로 등록하세요.'},409);
   const old=await env.DB.prepare('SELECT username FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
   if(old)return response(request,env,{error:'계정이 이미 등록되었습니다. 목록을 다시 확인하세요.'},409);
-  const saved=await env.DB.prepare('INSERT INTO pastor_accounts(event,username,name,department,salt,auth_hash,enabled,revision,updated) SELECT ?,?,?,?,?,?,1,1,? WHERE (SELECT COUNT(*) FROM pastor_accounts WHERE event=?)<50 AND NOT EXISTS(SELECT 1 FROM pastor_accounts WHERE event=? AND name=? COLLATE NOCASE AND enabled=1) ON CONFLICT(event,username) DO NOTHING RETURNING username').bind(config.event,p.username,name,p.department,p.salt,await pastorHash(keys,config.event,p.username,p.credential),now,config.event,config.event,name).first();
+  const saved=await env.DB.prepare('INSERT INTO pastor_accounts(event,username,name,department,salt,auth_hash,enabled,revision,updated) SELECT ?,?,?,?,?,?,1,1,? WHERE (SELECT COUNT(*) FROM pastor_accounts WHERE event=?)<50 AND NOT EXISTS(SELECT 1 FROM pastor_accounts WHERE event=? AND name=? COLLATE NOCASE AND enabled=1) ON CONFLICT(event,username) DO NOTHING RETURNING username').bind(config.event,p.username,name,department,p.salt,await pastorHash(keys,config.event,p.username,p.credential),now,config.event,config.event,name).first();
   if(!saved)return response(request,env,{error:'등록 한도 또는 다른 운영진의 변경을 확인하세요. 목록을 다시 불러와 주세요.'},409);
   return response(request,env,{ok:true,username:saved.username});
  }
@@ -261,8 +273,7 @@ async function managePastors(request,env,config,keys,now,p){
   if(p.enabled&&all.results.some(a=>a.username!==p.username&&a.enabled===1&&normalizeName(a.name)===normalizeName(name)))return response(request,env,{error:'같은 성명으로 사용 중인 목회자 계정이 있습니다.'},409);
   const current=await env.DB.prepare('SELECT * FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,p.username).first();
   if(!current||current.revision!==p.revision)return response(request,env,{error:'다른 운영진이 이 계정을 수정했습니다. 목록을 새로고침한 뒤 다시 수정하세요.'},409);
-  const department=p.department===undefined?current.department:p.department;
-  if(!validPastorDepartment(department))return response(request,env,{error:'조회할 청년처를 선택해 주세요.'},400);
+  let department;try{department=scopeStorage(p,current)}catch{return response(request,env,{error:'조회 범위를 하나 이상 선택하세요. 처부장단은 목회자 조회 대상이 아닙니다.'},400);}
   const hash=reset?await pastorHash(keys,config.event,p.username,p.credential):current.auth_hash;
   const saved=await env.DB.prepare('UPDATE pastor_accounts SET name=?,department=?,enabled=?,salt=?,auth_hash=?,revision=revision+1,updated=? WHERE event=? AND username=? AND revision=? AND (?=0 OR NOT EXISTS(SELECT 1 FROM pastor_accounts other WHERE other.event=? AND other.username<>? AND other.name=? COLLATE NOCASE AND other.enabled=1)) RETURNING revision').bind(name,department,p.enabled?1:0,reset?p.salt:current.salt,hash,now,config.event,p.username,p.revision,p.enabled?1:0,config.event,p.username,name).first();
   return response(request,env,saved?{ok:true,revision:saved.revision}:{error:'계정 상태나 성명이 변경되었습니다. 목록을 새로고침해 주세요.'},saved?200:409);
@@ -295,16 +306,15 @@ async function pastorRoute(request,env,config,keys,now,ipKey,path){
  if(path==='/pastor/login'&&!await budget(env.DB,'pastor-name:'+config.event+':'+await mac(keys.hmac,byName?normalizeName(p.name):p.username),10,900,now))return response(request,env,{error:'로그인 시도가 많습니다. 15분 후 다시 시도해 주세요.'},429);
  if(path==='/pastor/info')return response(request,env,{event:config.event,salt:account?.enabled?account.salt:(await mac(keys.hmac,'pastor-info:'+config.event+':'+(byName?normalizeName(p.name):p.username))).slice(0,22)});
  if(!account?.enabled||!/^[\w-]{43}$/.test(p.credential||'')||!equal(await pastorHash(keys,config.event,account.username,p.credential),account.auth_hash))return response(request,env,{error:'성명과 비밀번호를 확인하거나 운영진에게 계정 상태를 문의해 주세요.'},401);
- const grantedDepartments=allowedPastorDepartments(account);
- // Older installed screens support departments 1–3. They receive the same scope
- // until the user applies the new screen, without failing on an unknown tab.
- const departments=p.departmentVersion===2?grantedDepartments:grantedDepartments.filter(department=>department!=='4청년처');
- if(grantedDepartments.length&&!departments.length)return response(request,env,{error:'4청년처를 조회하려면 새 화면 적용을 누르거나 최신 화면으로 다시 접속해 주세요.'},409);
- if(path==='/pastor/login')return response(request,env,{ok:true,name:account.name,username:account.username,departments});
+ const grantedScopes=accountScopes(account);
+ const scopes=p.scopeVersion===3?grantedScopes:grantedScopes.filter(v=>pastorDepartments.includes(v)&&(p.departmentVersion===2||v!=='4청년처'));
+ const departments=scopes.filter(v=>pastorDepartments.includes(v));
+ if(!scopes.length)return response(request,env,{error:'허용된 조회 범위가 없습니다. 새 화면 적용 후 다시 로그인해 주세요.'},409);
+ if(path==='/pastor/login')return response(request,env,{ok:true,name:account.name,username:account.username,departments,scopes});
  if(path!=='/pastor/read')return response(request,env,{error:'Not found'},404);
- if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],departments,enabled:false,unassigned:0,checkedAt:now});
+ if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],departments,scopes,enabled:false,unassigned:0,checkedAt:now});
  const active=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
- if(!active?.publication_id)return response(request,env,{rows:[],departments,enabled:true,unassigned:0,checkedAt:now});
+ if(!active?.publication_id)return response(request,env,{rows:[],departments,scopes,enabled:true,unassigned:0,checkedAt:now});
  const published=await env.DB.prepare('SELECT bundle FROM cloud_bundles WHERE id=? AND event=?').bind(active.publication_id,config.event).first();
  if(!published)return response(request,env,{error:'배정 명단을 확인하지 못했습니다. 다시 확인해 주세요.'},409);
  const bundle=JSON.parse(published.bundle),context={publication:active.publication_id,bundle,latest:await prayerUnzip(unb64(bundle.latest.p))};
@@ -315,17 +325,18 @@ async function pastorRoute(request,env,config,keys,now,ipKey,path){
   if(!value.pastorConsent)continue;
   let author;try{const login=await decrypt(keys.aes,{iv:item.current_login_iv,ciphertext:item.current_login_ciphertext},config.event,active.publication_id,item.current_lookup_hash);author=await prayerIdentity(env.DB,config,login.code,context)}catch{continue}
   if(author.locator!==item.locator||!author.released)continue;
-  if(!pastorDepartments.includes(author.department)){if(account.department==='*')unassigned++;continue}
-  if(!departments.includes(author.department))continue;
-  rows.push({name:author.name,group:author.groupName,department:author.department,text:value.text,updated:value.updated});
+  if(officialsOnly(author))continue;
+  const matched=scopes.filter(scope=>scope===author.department||author.roles.includes(scope));
+  if(!matched.length){if(accountSelection(account).includes('*')&&!pastorDepartments.includes(author.department)&&!author.roles.some(role=>pastorScopeNames.includes(role)))unassigned++;continue;}
+  rows.push({name:author.name,group:author.groupName,department:author.department,roles:author.roles,text:value.text,updated:value.updated});
  }
  // Recheck revocation, sharing and publication after the async scan.
  const current=await env.DB.prepare('SELECT enabled,revision FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,account.username).first();
  if(!current?.enabled||current.revision!==account.revision)return response(request,env,{error:'목회자 조회 권한이 중지되었습니다. 다시 로그인해 주세요.'},401);
  const newest=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
  if(newest?.publication_id!==active.publication_id)return response(request,env,{error:'명단이 갱신되었습니다. 다시 확인해 주세요.'},409);
- if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],departments,enabled:false,unassigned:0,checkedAt:now});
- return response(request,env,{rows,departments,enabled:true,unassigned,checkedAt:now});
+ if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],departments,scopes,enabled:false,unassigned:0,checkedAt:now});
+ return response(request,env,{rows,departments,scopes,enabled:true,unassigned,checkedAt:now});
 }
 
 export default {
