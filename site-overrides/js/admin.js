@@ -55,7 +55,7 @@ $('downloadTemplate').onclick=()=>XLSX.writeFile(Excel.template(participantLectu
 // Direct participant edits use the same versioning, encrypted save and explicit publication flow as Excel imports.
 const participantLectureCatalog=RV.LECTURE_CATALOG;
 const participantLectureTitle=name=>String(name||'').split(/[-–—]/)[0].replace(/\s/g,'').normalize('NFC');
-function updateParticipantLectureSummary(id){const select=$(id),text=select.selectedOptions?.[0]?.textContent||[...select.options].find(o=>o.value===select.value)?.textContent||'';$(id+'Summary').textContent=select.value?text+'\n'+RV.lectureTime(id==='editPersonLecture'?1:2)+' · '+RV.lecturePlace(id==='editPersonLecture'?1:2,text,'장소 미정'):''}
+function updateParticipantLectureSummary(id){const select=$(id),summary=$(id+'Summary'),text=select.selectedOptions?.[0]?.textContent||[...select.options].find(o=>o.value===select.value)?.textContent||'';summary.replaceChildren();if(!select.value)return;const slot=id==='editPersonLecture'?1:2,place=RV.lecturePlace(slot,text,'장소 미정'),tone=RV.lectureVenueTone(place);summary.append(UI.node('span',text),UI.node('br'),UI.node('span',RV.lectureTime(slot)+' · '),UI.node('span',place,tone?'lecture-venue venue-'+tone:undefined))}
 function participantLectureOptions(id,slot,current,resources){
  const select=$(id),catalog=participantLectureCatalog[slot];select.replaceChildren();
  const currentName=resources.lectures[current]?.name||current||'',match=catalog.find(item=>item.id===current||participantLectureTitle(item.name)===participantLectureTitle(currentName));

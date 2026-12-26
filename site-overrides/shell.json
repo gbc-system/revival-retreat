@@ -1,13 +1,13 @@
 {
-  "version": "60",
+  "version": "61",
   "files": [
     {
       "path": "./",
-      "sha256": "ab2f44fc173edcd5297653e6d0456564d9feb4e1ee6da53c495d5c1a26572032"
+      "sha256": "1fde37df97db9e79d6bc585322e27369f55345eaeab238fe3a214d2ad27540de"
     },
     {
       "path": "./admin.html",
-      "sha256": "e12ec56d432c401a4c8796696db487c4db980ecb5be7363169e907adf9f11313"
+      "sha256": "7499adac1a8b6ba08793cbe8374041990820cf0f7f5e8764c3af64a08540c61e"
     },
     {
       "path": "./admin.webmanifest",
@@ -43,15 +43,15 @@
     },
     {
       "path": "./index.html",
-      "sha256": "ab2f44fc173edcd5297653e6d0456564d9feb4e1ee6da53c495d5c1a26572032"
+      "sha256": "1fde37df97db9e79d6bc585322e27369f55345eaeab238fe3a214d2ad27540de"
     },
     {
       "path": "./js/admin.js",
-      "sha256": "7e9f7bcb278fa194f2fd37d3690432bfcda9bee0a80814e94c7adf4376309086"
+      "sha256": "3188d4031c0260703eb2fa4b8e6c777059b49eb95f35e59d807acbf091be8918"
     },
     {
       "path": "./js/attendee.js",
-      "sha256": "5636297b484d854e308f12ef1ff8e550bb936d3932ade43a0f9ebcb562b4efff"
+      "sha256": "898da36e6d7561ba621358c9247b9b62d9126684cef824b41103d9073dc1ed1a"
     },
     {
       "path": "./js/cloud.js",
@@ -59,7 +59,7 @@
     },
     {
       "path": "./js/core.js",
-      "sha256": "30bbd24bf43c63b56d37046c1091435812410770ae29c428ed4b3c01b8a94563"
+      "sha256": "f47ca23ef84fa8b42ef341f2d73fab70e4c69b1cfa0e42a148fddc3c203cbd5f"
     },
     {
       "path": "./js/excel.js",
@@ -91,7 +91,7 @@
     },
     {
       "path": "./js/ui.js",
-      "sha256": "be736a9b91e3f297b35c2e7af250e98ae4cfb866745d48221fc53870b2c73131"
+      "sha256": "6fc0f6d7d68d38b5087b2e32f882a8d5702742cbf731ed3904928a4c6b85267d"
     },
     {
       "path": "./js/update.js",
@@ -107,15 +107,15 @@
     },
     {
       "path": "./style.css",
-      "sha256": "31c8151ad514a4bca7a594c2f00f2d17e4d7520b179cdd7a1ec2232ed2d9adb3"
+      "sha256": "4db70fdffcfbc4ab2f58371477cba270515a1788b691fe45deb3d1d53b252e90"
     },
     {
       "path": "./sw.js",
-      "sha256": "2c8db283c853669fbb4b7498ca2b2864d881983a59e798b51a0ec91afd4b2f4b"
+      "sha256": "4f1fb3b78eb3c63dbd1941bfb1fdaf3b978e74592992335f55becce67a5f895d"
     },
     {
       "path": "./update.html",
-      "sha256": "d0ce0f33a548c1db02b46210ad9a5dc746220f4aca3eb6c3ec4454277ef590d7"
+      "sha256": "74162008f89f8ba44acd7072a6cfb0cfa846ce2aa477b0de1e2a593b0a268ec2"
     },
     {
       "path": "./vendor/fflate-LICENSE",
@@ -155,7 +155,7 @@
     },
     {
       "path": "./pastor.html",
-      "sha256": "95dd9ef741700fcc9a06637bcad485f5474274110b085a5246bf9565551744d0"
+      "sha256": "c4091c88dfd9ecfed48c3978ed3959e6150803937987e940a66465a43e17fec3"
     },
     {
       "path": "./js/pastor.js",
@@ -183,7 +183,7 @@
     },
     {
       "path": "./pastor-demo.html",
-      "sha256": "d3fe8a0eb5c70f7e92f98912a6efa918988712c94291d8bf5f6a6a8e3e624701"
+      "sha256": "3d975b38ccc2dd1c410c9277a76006781f37d2b3b4abb0e2ea91c21c478f2d8c"
     },
     {
       "path": "./pastor-demo.css",

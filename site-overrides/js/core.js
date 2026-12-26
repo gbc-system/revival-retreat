@@ -17,6 +17,8 @@ R.LECTURE_CATALOG={
 const lectureNameKey=value=>String(value||'').normalize('NFC').replace(/\s/g,'').replace(/[–—]/g,'-');
 R.lectureChoice=(slot,name)=>{const key=lectureNameKey(name);if(!key)return null;const choices=R.LECTURE_CATALOG[slot]||[];return choices.find(item=>lectureNameKey(item.name)===key)||choices.find(item=>lectureNameKey(item.name.split(/[-–—]/)[0])===key)||null};
 R.lecturePlace=(slot,name,fallback='')=>(R.lectureChoice(slot,name)||R.lectureChoice(slot,String(name||'').split(/[-–—]/)[0]))?.place||fallback;
+const lectureVenueTones=new Map([['본관1층세미나실','main'],['강당동2층신대강당','auditorium'],['강당동1층신세미나실','seminar']]);
+R.lectureVenueTone=place=>lectureVenueTones.get(String(place||'').normalize('NFC').replace(/\s/g,''))||'';
 const te=new TextEncoder(),td=new TextDecoder();const fail=m=>{throw Error(m)};
 R.assert=(x,m)=>{if(!x)fail(m)};R.clone=x=>JSON.parse(JSON.stringify(x));
 R.canon=x=>JSON.stringify(x===null?null:Array.isArray(x)?x.map(v=>JSON.parse(R.canon(v))):typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,JSON.parse(R.canon(x[k]))])):x);

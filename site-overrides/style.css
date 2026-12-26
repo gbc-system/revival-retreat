@@ -165,3 +165,9 @@ button.settings-refresh{display:flex;align-items:center;gap:14px;width:100%;text
 @media(max-width:600px){.pastor-reflections{grid-template-columns:1fr}.pastor-page-heading h1{font-size:1.375rem}.pastor-page-heading button{padding:8px 10px}.pastor-departments{gap:6px}.pastor-departments button{font-size:.9375rem;padding:10px 4px}.pastor-account-form{grid-template-columns:1fr}.pastor-reflection{padding:16px 18px}}
 
 .pastor-departments{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+
+/* Match the venue colors on the retreat space guide. Keep the full location visible. */
+.lecture-venue{display:inline-block;box-sizing:border-box;max-width:100%;padding:1px 8px;border:1px solid transparent;border-radius:6px;font-weight:700;line-height:1.5;vertical-align:middle;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+.lecture-venue.venue-main{background:#DCF5DF;border-color:#78BE9D;color:#215C45}
+.lecture-venue.venue-auditorium{background:#FFF3BD;border-color:#E5A314;color:#705000}
+.lecture-venue.venue-seminar{background:#CCEFF6;border-color:#45BDD2;color:#1B566C}
