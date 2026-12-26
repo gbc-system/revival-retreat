@@ -13,7 +13,7 @@ const aad=(event,registry,hash)=>te.encode(canonical(['RV-SERVER-1',event,regist
 async function encrypt(key,value,additionalData){const iv=crypto.getRandomValues(new Uint8Array(12));return {iv:b64(iv),ciphertext:b64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData},key,te.encode(JSON.stringify(value)))))};}
 async function decrypt(key,row,event,registry,hash){const b=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(row.iv),additionalData:aad(event,registry,hash)},key,unb64(row.ciphertext));return JSON.parse(td.decode(b))}
 const generic='성명과 전화번호 뒤 4자리를 확인해 주세요.';
-function response(request,env,data,status=200){const origin=request.headers.get('Origin'),headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin','X-Content-Type-Options':'nosniff'};if(origin===env.APP_ORIGIN)headers['Access-Control-Allow-Origin']=origin;if(status===429)headers['Retry-After']='900';return new Response(JSON.stringify({...data,scopeVersion:3,roleVersion:1,classificationVersion:1,affiliationVersion:1}),{status,headers})}
+function response(request,env,data,status=200){const origin=request.headers.get('Origin'),headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin','X-Content-Type-Options':'nosniff'};if(origin===env.APP_ORIGIN)headers['Access-Control-Allow-Origin']=origin;if(status===429)headers['Retry-After']='900';return new Response(JSON.stringify({...data,scopeVersion:3,roleVersion:1,classificationVersion:1,affiliationVersion:1,unassignedVersion:1}),{status,headers})}
 async function body(request,max){const n=Number(request.headers.get('Content-Length')||0);ensure(n<=max,'size');ensure((request.headers.get('Content-Type')||'').startsWith('application/json'),'type');const reader=request.body?.getReader();ensure(reader,'body');let chunks=[],size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max){await reader.cancel();throw Error('size')}chunks.push(value)}const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length}return JSON.parse(td.decode(bytes))}
 async function budget(db,key,max,seconds,now){const bucket=key+':'+Math.floor(now/seconds),expires=(Math.floor(now/seconds)+1)*seconds;const r=await db.prepare('INSERT INTO login_limits(bucket, attempts, expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts').bind(bucket,expires).first();return r.attempts<=max}
 async function verifyRegistration(packet,config){const p=packet?.payload;ensure(p&&typeof packet.signature==='string','signature');const k=await crypto.subtle.importKey('jwk',config.pub,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);ensure(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},k,unb64(packet.signature),te.encode('REVIVAL1:'+canonical(p))),'signature');ensure(p.event===config.event&&p.baseId===config.baseId,'event');ensure(Number.isSafeInteger(p.version)&&p.version>=1&&/^[\w-]{22}$/.test(p.registry),'version');ensure(Number.isSafeInteger(p.issuedAt)&&Math.abs(Date.now()-p.issuedAt)<20*60*1000,'expired');return p}
@@ -178,7 +178,7 @@ async function prayerIdentity(db,config,code,context=null){
  ensure(priv.id===initial.private.id&&!priv.cancelled&&typeof priv.group==='string'&&priv.group&&typeof priv.name==='string','prayer-auth');
  const release=latest.release||initial.release||bundle.config.release;
  const groupPatch=latest.resourcePatch?.groups||{},groupInfo=Object.hasOwn(groupPatch,priv.group)?groupPatch[priv.group]:initial.resources?.groups?.[priv.group];
- return {locator,group:priv.group,groupName:groupInfo?.name||priv.group,department:reflectionDivision(priv),roles:reflectionRoles(priv),affiliationConflict:reflectionConflict(priv),name:priv.name,publication:context.publication,released:release?.mode!=='scheduled'||Date.now()>=Date.parse(release.at),context};
+ return {locator,group:priv.group,groupName:groupInfo?.name||priv.group,groupAssigned:priv.groupAssigned!==false&&groupInfo?.unassigned!==true&&groupInfo?.name!=='미배정'&&!/^UNASSIGNED_GROUP_/.test(priv.group),department:reflectionDivision(priv),roles:reflectionRoles(priv),affiliationConflict:reflectionConflict(priv),name:priv.name,publication:context.publication,released:release?.mode!=='scheduled'||Date.now()>=Date.parse(release.at),context};
 }
 const reflectionRoleNames=['초원지기단','임원','처부장단','새가족초원'];
 const reflectionDepartment=person=>String(person.department||'').normalize('NFC').replace(/\s/g,'');
@@ -187,7 +187,7 @@ const reflectionConflict=person=>person.affiliationConflict===true||!reflectionR
 const reflectionDivision=person=>{const department=reflectionDepartment(person);if(reflectionRoleNames.includes(department))return department;const roles=legacyReflectionRoles(person);return roles.length>1?'':roles[0]||(/^[1-4]청년처$/.test(department)?department:'')};
 function reflectionRoles(person){const division=reflectionDivision(person);return reflectionRoleNames.includes(division)?[division]:reflectionConflict(person)?legacyReflectionRoles(person):[]}
 const officialsOnly=person=>reflectionDivision(person)==='처부장단'||reflectionConflict(person)&&legacyReflectionRoles(person).includes('처부장단');
-const sameReflectionAudience=(a,b)=>officialsOnly(a)?officialsOnly(b):!officialsOnly(b)&&a.group===b.group;
+const sameReflectionAudience=(a,b)=>officialsOnly(a)?officialsOnly(b):!officialsOnly(b)&&a.groupAssigned!==false&&b.groupAssigned!==false&&a.group===b.group;
 async function prayerEnabled(db,event){const row=await db.prepare('SELECT enabled FROM prayer_features WHERE event=?').bind(event).first();return row?row.enabled===1:true}
 const prayerAAD=(event,locator)=>te.encode(canonical(['RV-PRAYER-1',event,locator]));
 async function prayerValue(row,keys,event){if(!row)return {revision:0,visibility:'private',text:'',updated:0};let value={text:''};if(row.shared&&row.iv&&row.ciphertext){const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(row.iv),additionalData:prayerAAD(event,row.locator)},keys.aes,unb64(row.ciphertext));value=JSON.parse(td.decode(bytes))}return {revision:row.revision,visibility:row.shared?'group':'private',text:value.text||'',name:value.name||'',pastorConsent:row.shared===1&&value.pastorConsent===true&&value.consentVersion===1,updated:row.updated}}
@@ -217,7 +217,7 @@ async function prayerRoute(request,env,config,keys,now){
  // in the same group are checked against the current directory below.
  if(enabled&&row?.shared&&(row.publication!==who.publication||row.group_id!==who.group))await env.DB.prepare('UPDATE prayer_notes SET group_id=?,publication=? WHERE event=? AND locator=? AND revision=?').bind(who.group,who.publication,config.event,who.locator,row.revision).run();
  const rows=[];
- if(enabled&&who.released){
+ if(enabled&&who.released&&(officialsOnly(who)||who.groupAssigned!==false)){
   // Only current directory members are candidates. A stale publication binding
   // alone does not hide a note: authenticate its author against the current,
   // server-selected publication before carrying an unchanged-group binding over.
