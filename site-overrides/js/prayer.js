@@ -4,6 +4,7 @@ const $=id=>document.getElementById(id),identity=s=>s?'prayer:'+s.config.event+'
 let key=null,session=null,generation=0,note={},loaded=false,editing=false,saving=false,syncing=false,message='',expanded=false;
 const isOfficials=()=>!!session&&RV.isOfficials(session.private),audienceKey=()=>isOfficials()?'officials':'group:'+session?.private?.group;
 const hasGroup=()=>isOfficials()||RV.groupAssigned(session?.private),sharingLabel=()=>isOfficials()?'처부장단과 나누기':hasGroup()?'조원과 나누기':'조 배정 후 나누기';
+const prayerPoll=Lookup.poll();
 const empty=()=>({text:'',visibility:'private',pastorConsent:false,serverRevision:0,dirty:false,rows:[]});
 async function persist(){const target=key;if(target)await Store.set(target,RV.clone(note));}
 function statusText(){if(message)return message;if(note.conflict)return '다른 기기에서 수정한 내용이 있습니다. 반영할 내용을 선택해 주세요.';if(note.featureEnabled===false)return '공유 기능이 꺼져 있습니다. 작성한 내용은 이 기기에 보관됩니다.';if(note.dirty)return navigator.onLine?'이 기기에 저장됨 · 서버 반영 대기':'이 기기에 저장됨 · 연결되면 공유 설정이 반영됩니다.';return note.visibility==='group'?(isOfficials()?'처부장단에 공유됨':hasGroup()?'조원에게 공유됨':'조 배정 후 조원에게 공유됩니다.'):'이 기기에 저장됨 · 로그아웃해도 보관됩니다.';}
@@ -36,15 +37,16 @@ function show(){
  $('groupPrayerRefresh').disabled=!navigator.onLine||syncing;
  measurePrayer();if(typeof requestAnimationFrame==='function')requestAnimationFrame(measurePrayer);
 }
-async function api(s,data){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),20000);try{const r=await fetch(Lookup.endpoint(s.config.login.endpoint)+'/prayer',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',cache:'no-store',signal:controller.signal,body:JSON.stringify({roleVersion:1,event:s.config.event,code:'RV1.'+s.token.locator+'.'+s.token.key,...data})});const result=await r.json();if(isOfficials()&&result.roleVersion!==1)throw Error('처부장단 공유를 사용하려면 로그인 서버를 최신 버전으로 배포하세요.');if(!r.ok){const e=Error(result.error||'작성한 내용을 동기화하지 못했습니다.');e.payload=result;throw e}return result}finally{clearTimeout(timer)}}
+async function api(s,data){const result=await Lookup.request(Lookup.endpoint(s.config.login.endpoint)+'/prayer',{roleVersion:1,event:s.config.event,code:'RV1.'+s.token.locator+'.'+s.token.key,...data},{timeout:20000});if(isOfficials()&&result.roleVersion!==1)throw Error('처부장단 공유를 사용하려면 로그인 서버를 최신 버전으로 배포하세요.');return result}
 function acceptOwn(own){if(!own)return;if(own.visibility==='group'){note.text=own.text;note.visibility='group'}else note.visibility='private';note.pastorConsent=own.pastorConsent===true;note.serverRevision=own.revision;}
-async function sync(){
- if(!key||!loaded||!navigator.onLine||syncing)return;
+async function sync({force=false}={}){
+ if(!key||!loaded||!navigator.onLine||syncing||!force&&!prayerPoll.due())return;
+ prayerPoll.start();
  const target=key,s=session,gen=generation;syncing=true;message='공유 상태 확인 중…';show();
  try{
   const result=await api(s,{action:'read'});if(key!==target||gen!==generation)return;
   note.featureEnabled=result.enabled;note.group=result.group;note.audienceKey=result.audience==='officials'?'officials':'group:'+result.group;note.rows=result.rows;note.checkedAt=result.checkedAt;
-  if(!result.enabled){note.rows=[];message='';await persist();return;}
+  if(!result.enabled){note.rows=[];message='';await persist();prayerPoll.success();return;}
   if(note.dirty&&!note.conflict){
    const sent=RV.clone(note);
    const saved=await api(s,{action:'save',text:sent.visibility==='group'?sent.text:'',visibility:sent.visibility,pastorConsent:sent.pastorConsent===true,revision:sent.serverRevision||0,changeId:sent.changeId});
@@ -53,8 +55,8 @@ async function sync(){
    if(note.changeId===sent.changeId){note.dirty=false;delete note.conflict;}
    note.rows=saved.rows;note.group=saved.group;note.audienceKey=saved.audience==='officials'?'officials':'group:'+saved.group;note.checkedAt=saved.checkedAt;
   }else if(!note.dirty&&result.own&&result.own.revision>=(note.serverRevision||0))acceptOwn(result.own);
-  message='';await persist();
- }catch(e){if(key!==target||gen!==generation)return;
+  message='';await persist();prayerPoll.success();
+ }catch(e){if(key!==target||gen!==generation)return;prayerPoll.failure(e);
   if(e.payload?.conflict){note.conflict=e.payload.own;message='';await persist();}
   else if(e.payload?.disabled){note.featureEnabled=false;note.rows=[];message='';await persist();}
   else message=(note.dirty?'이 기기에 저장됨 · ':'')+(e.name==='AbortError'?'서버 응답 지연 · 다시 연결되면 확인합니다.':e.message);
@@ -71,19 +73,19 @@ $('prayerForm').onsubmit=e=>{e.preventDefault();if(!key||saving||!loaded)return;
   const attendee=await Store.get('attendee');if(identity(attendee?.session)!==target)throw Error('로그인 정보가 변경되었습니다. 화면을 새로 열어 주세요.');
   const next={...note,text,pastorConsent:!isOfficials()&&$('prayerGroup').checked&&note.featureEnabled!==false&&$('pastorConsent').checked,visibility:$('prayerGroup').checked&&note.featureEnabled!==false?'group':'private',updatedAt:new Date().toISOString(),changeId:RV.random(16),dirty:true};
   delete next.conflict;await Store.set(target,next);if(key!==target)return;note=next;editing=false;expanded=false;message='';$('prayerInput').value='';UI.toast(navigator.onLine?'작성한 내용을 이 기기에 저장했습니다. 공유 상태를 확인합니다.':'작성한 내용을 이 기기에 저장했습니다. 인터넷 연결 후 공유 설정이 반영됩니다.');
- }catch(e){UI.toast('저장 실패: '+e.message,true)}finally{saving=false;show();if(!syncing)sync();}});
+ }catch(e){UI.toast('저장 실패: '+e.message,true)}finally{saving=false;show();if(!syncing)sync({force:true});}});
 };
-$('prayerKeepMine').onclick=async()=>{if(!note.conflict)return;note.serverRevision=note.conflict.revision;note.changeId=RV.random(16);delete note.conflict;note.dirty=true;message='';try{await persist();show();sync()}catch(e){UI.toast(e.message,true)}};
+$('prayerKeepMine').onclick=async()=>{if(!note.conflict)return;note.serverRevision=note.conflict.revision;note.changeId=RV.random(16);delete note.conflict;note.dirty=true;message='';try{await persist();show();sync({force:true})}catch(e){UI.toast(e.message,true)}};
 $('prayerUseServer').onclick=async()=>{if(!note.conflict)return;acceptOwn(note.conflict);delete note.conflict;note.dirty=false;message='';try{await persist();show()}catch(e){UI.toast(e.message,true)}};
-$('groupPrayerRefresh').onclick=sync;
+$('groupPrayerRefresh').onclick=()=>sync({force:true});
 $('prayerMore').onclick=()=>{expanded=!expanded;show();};
-$('groupPrayers').ontoggle=()=>{$('groupPrayerToggleLabel').textContent=$('groupPrayers').open?'접기':'펼치기';};
+$('groupPrayers').ontoggle=()=>{$('groupPrayerToggleLabel').textContent=$('groupPrayers').open?'접기':'펼치기';if($('groupPrayers').open)sync();};
 if(typeof ResizeObserver!=='undefined')new ResizeObserver(measurePrayer).observe($('prayerText'));
 G.Prayer={async render(s){
- session=s||null;const next=identity(s);if(next===key){if(session&&(note.group!==session.private.group||note.audienceKey!==audienceKey())){note.rows=[];show();sync()}return;}
- key=next;const gen=++generation;note=empty();loaded=false;editing=false;saving=false;syncing=false;message='';expanded=false;$('groupPrayers').open=false;$('prayerInput').value='';$('prayerCard').hidden=!next;show();if(!next)return;
- try{const stored=await Store.get(next);if(gen!==generation)return;note={...empty(),...stored};loaded=true;show();sync()}
+ session=s||null;const next=identity(s);if(next===key){if(session&&(note.group!==session.private.group||note.audienceKey!==audienceKey())){note.rows=[];show();sync({force:true})}return;}
+ key=next;prayerPoll.reset();const gen=++generation;note=empty();loaded=false;editing=false;saving=false;syncing=false;message='';expanded=false;$('groupPrayers').open=false;$('prayerInput').value='';$('prayerCard').hidden=!next;show();if(!next)return;
+ try{const stored=await Store.get(next);if(gen!==generation)return;note={...empty(),...stored};loaded=true;show();sync({force:true})}
  catch(e){if(gen===generation){message='작성한 내용을 불러오지 못했습니다. 화면을 새로 열어 주세요.';show();}}
 }};
-addEventListener('online',()=>{message='';show();sync()});addEventListener('offline',()=>{message='';show()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(()=>{if(!document.hidden&&!editing)sync()},30000);
+addEventListener('online',()=>{message='';show();sync({force:!!note.dirty})});addEventListener('offline',()=>{message='';show()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(()=>{if(!document.hidden&&!editing&&(note.dirty||$('groupPrayers').open))sync()},60000);
 })(globalThis);

@@ -1,7 +1,7 @@
 /* Read-only pastor view. Credentials and reflection rows are held in memory only. */
 var record=null;
 (function(){'use strict';const $=UI.$;let session=null,rows=[],dept='__all',generation=0,busy=false,timer=null,unassigned=0;
-let viewState='idle',lastAttempt=0,departments=[];
+let viewState='idle',lastAttempt=0,departments=[];const pastorPoll=Lookup.poll(10*60000);
 const allDepartments=RV.PASTOR_SCOPES;
 function applyDepartments(value){
  RV.assert(Array.isArray(value)&&value.length<=7&&value.every(item=>allDepartments.includes(item))&&new Set(value).size===value.length,'조회 가능한 청년처를 확인하지 못했습니다.');
@@ -38,7 +38,7 @@ function updateRefreshButton(){
 }
 async function load({manual=false}={}){
  if(!session||busy||document.hidden||!navigator.onLine||$('assignmentView').hidden)return;
- if(!manual&&Date.now()-lastAttempt<3000)return;
+ if(!manual&&(Date.now()-lastAttempt<3000||viewState!=='idle'&&!pastorPoll.due()))return;pastorPoll.start();
  const gen=generation,credentials=session;
  lastAttempt=Date.now();
  busy=true;
@@ -63,11 +63,11 @@ async function load({manual=false}={}){
   const changed=scopeChanged||viewState!=='ready'||JSON.stringify(rows)!==JSON.stringify(nextRows)||unassigned!==nextUnassigned;
   rows=nextRows;
   unassigned=nextUnassigned;
-  viewState='ready';
+  viewState='ready';pastorPoll.success();
   $('pastorStatus').textContent=result.enabled?'최신 나눔 확인: '+displayTime(result.checkedAt):'운영진이 공유 기능을 껐습니다.';
   if(changed)render();
  }catch(error){
-  if(gen!==generation)return;
+  if(gen!==generation)return;pastorPoll.failure(error);
   if(error.status===401){lock('조회 권한을 확인하려면 다시 로그인해 주세요.');return}
   rows=[];
   unassigned=0;
