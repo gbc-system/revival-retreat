@@ -13,7 +13,7 @@ const aad=(event,registry,hash)=>te.encode(canonical(['RV-SERVER-1',event,regist
 async function encrypt(key,value,additionalData){const iv=crypto.getRandomValues(new Uint8Array(12));return {iv:b64(iv),ciphertext:b64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData},key,te.encode(JSON.stringify(value)))))};}
 async function decrypt(key,row,event,registry,hash){const b=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(row.iv),additionalData:aad(event,registry,hash)},key,unb64(row.ciphertext));return JSON.parse(td.decode(b))}
 const generic='성명과 전화번호 뒤 4자리를 확인해 주세요.';
-function response(request,env,data,status=200){const origin=request.headers.get('Origin'),headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin','X-Content-Type-Options':'nosniff'};if(origin===env.APP_ORIGIN)headers['Access-Control-Allow-Origin']=origin;if(status===429)headers['Retry-After']='900';return new Response(JSON.stringify({...data,scopeVersion:3,roleVersion:1,classificationVersion:1,affiliationVersion:1,unassignedVersion:1,identityVersion:1}),{status,headers})}
+function response(request,env,data,status=200){const origin=request.headers.get('Origin'),headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store, private','Vary':'Origin','X-Content-Type-Options':'nosniff'};if(origin===env.APP_ORIGIN)headers['Access-Control-Allow-Origin']=origin;if(status===429)headers['Retry-After']='900';return new Response(JSON.stringify({...data,scopeVersion:3,roleVersion:1,classificationVersion:1,affiliationVersion:1,unassignedVersion:1,identityVersion:1,privacyReviewVersion:1}),{status,headers})}
 async function body(request,max){const n=Number(request.headers.get('Content-Length')||0);ensure(n<=max,'size');ensure((request.headers.get('Content-Type')||'').startsWith('application/json'),'type');const reader=request.body?.getReader();ensure(reader,'body');let chunks=[],size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max){await reader.cancel();throw Error('size')}chunks.push(value)}const bytes=new Uint8Array(size);let offset=0;for(const c of chunks){bytes.set(c,offset);offset+=c.length}return JSON.parse(td.decode(bytes))}
 async function budget(db,key,max,seconds,now){const bucket=key+':'+Math.floor(now/seconds),expires=(Math.floor(now/seconds)+1)*seconds;const r=await db.prepare('INSERT INTO login_limits(bucket, attempts, expires) VALUES (?,1,?) ON CONFLICT(bucket) DO UPDATE SET attempts=attempts+1 RETURNING attempts').bind(bucket,expires).first();return r.attempts<=max}
 async function verifyRegistration(packet,config){const p=packet?.payload;ensure(p&&typeof packet.signature==='string','signature');const k=await crypto.subtle.importKey('jwk',config.pub,{name:'ECDSA',namedCurve:'P-256'},false,['verify']);ensure(await crypto.subtle.verify({name:'ECDSA',hash:'SHA-256'},k,unb64(packet.signature),te.encode('REVIVAL1:'+canonical(p))),'signature');ensure(p.event===config.event&&p.baseId===config.baseId,'event');ensure(Number.isSafeInteger(p.version)&&p.version>=1&&/^[\w-]{22}$/.test(p.registry),'version');ensure(Number.isSafeInteger(p.issuedAt)&&Math.abs(Date.now()-p.issuedAt)<20*60*1000,'expired');return p}
@@ -146,10 +146,11 @@ async function cloudRoute(request,env,config,keys,now,ipKey,path){
   statements.push(env.DB.prepare('UPDATE admin_vaults SET vault=?,digest=?,revision=revision+1,publication_id=?,published_version=?,last_request=?,updated=? WHERE event=? AND revision=? AND version=?').bind(JSON.stringify(q.vault),await sha(canonical(q.vault)),q.id,q.version,q.id,now,config.event,p.expectedRevision,q.version));
   const guard='EXISTS(SELECT 1 FROM admin_vaults WHERE event=? AND revision=? AND publication_id=?)',guardValues=[config.event,p.expectedRevision+1,q.id];
   statements.push(env.DB.prepare('INSERT INTO cloud_bundles(id,event,version,bundle,digest,created) SELECT ?,?,?,?,?,? WHERE '+guard).bind(q.id,config.event,q.version,json,digest,now,...guardValues));
-  const identityContext={publication:q.id,bundle,latest:await prayerUnzip(unb64(bundle.latest.p))};
+  const identityContext={publication:q.id,bundle,latest:await prayerUnzip(unb64(bundle.latest.p))};let previousIdentityContext=null;if(row.publication_id){const old=await env.DB.prepare('SELECT bundle FROM cloud_bundles WHERE id=? AND event=?').bind(row.publication_id,config.event).first();if(old){const prior=JSON.parse(old.bundle);previousIdentityContext={publication:row.publication_id,bundle:prior,latest:await prayerUnzip(unb64(prior.latest.p))};}}
   for(const r of q.records){
    ensure(typeof r.name==='string'&&r.name.trim()&&r.name.length<=80&&/^\d{4}$/.test(r.last4)&&/^RV1\.[\w-]{22}\.[\w-]{43}$/.test(r.code),'record');
    let person;try{person=await prayerIdentity(env.DB,config,r.code,identityContext)}catch{throw Error('participant-binding')}ensure(normalizeName(person.name)===normalizeName(r.name)&&(!r.personId||person.personId===r.personId)&&(!person.loginIdentity||person.loginIdentity===normalizeName(r.name)+'\0'+r.last4),'participant-binding');
+   if(previousIdentityContext?.bundle.people[r.code.split('.')[1]]){let previous;try{previous=await prayerIdentity(env.DB,config,r.code,previousIdentityContext)}catch{}if(previous?.loginIdentity)ensure(!(normalizeName(previous.name)!==normalizeName(r.name)&&previous.loginIdentity.slice(-4)!==r.last4),'participant-reuse');}
    const locator=r.code.split('.')[1],hash=await lookup(keys.hmac,config.event,r.name,r.last4);
    ensure(!lookups.has(hash)&&!locators.has(locator)&&bundle.people[locator]?.p&&bundle.people[locator]?.s,'duplicate');lookups.add(hash);locators.add(locator);
    const box=await encrypt(keys.aes,{code:r.code},aad(config.event,q.id,hash));
@@ -193,6 +194,7 @@ const sameReflectionAudience=(a,b)=>officialsOnly(a)?officialsOnly(b):!officials
 async function prayerEnabled(db,event){const row=await db.prepare('SELECT enabled FROM prayer_features WHERE event=?').bind(event).first();return row?row.enabled===1:true}
 const prayerAAD=(event,locator)=>te.encode(canonical(['RV-PRAYER-1',event,locator]));
 async function prayerValue(row,keys,event){if(!row)return {revision:0,visibility:'private',text:'',updated:0};let value={text:''};if(row.shared&&row.iv&&row.ciphertext){const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(row.iv),additionalData:prayerAAD(event,row.locator)},keys.aes,unb64(row.ciphertext));value=JSON.parse(td.decode(bytes))}return {revision:row.revision,visibility:row.shared?'group':'private',text:value.text||'',name:value.name||'',pastorConsent:row.shared===1&&value.pastorConsent===true&&value.consentVersion===1,updated:row.updated}}
+async function freshSharedRows(db,event,selected){if(!selected.length)return [];const current=await db.prepare('SELECT locator,revision FROM prayer_notes WHERE event=? AND shared=1').bind(event).all(),revisions=new Map(current.results.map(r=>[r.locator,r.revision]));return selected.filter(v=>revisions.get(v.locator)===v.revision).map(v=>v.row)}
 async function prayerRoute(request,env,config,keys,now){
  await cloudSchema(env.DB);const p=await body(request,12000);
  if(p.event!==config.event)return response(request,env,{error:'다른 수련회의 요청입니다.'},403);
@@ -233,13 +235,14 @@ async function prayerRoute(request,env,config,keys,now){
     const linked=await env.DB.prepare('UPDATE prayer_notes SET publication=?,group_id=? WHERE event=? AND locator=? AND revision=? AND shared=1 AND group_id=? AND publication=? AND EXISTS(SELECT 1 FROM admin_vaults WHERE event=? AND publication_id=?)').bind(who.publication,author.group,config.event,item.locator,item.revision,item.group_id,item.publication,config.event,who.publication).run();
     if(!linked.meta?.changes)continue;
    }
-   const value=await prayerValue(item,keys,config.event);rows.push({name:author.name,text:value.text,updated:value.updated});
+   const value=await prayerValue(item,keys,config.event);rows.push({locator:item.locator,revision:item.revision,row:{name:author.name,text:value.text,updated:value.updated}});
   }
  }
+ const safeRows=await freshSharedRows(env.DB,config.event,rows),enabledNow=await prayerEnabled(env.DB,config.event);
  // Do not return a list evaluated against a publication replaced mid-request.
  const activeNow=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
  if(activeNow?.publication_id!==who.publication)return response(request,env,{error:'배정 정보가 갱신되었습니다. 최신 배정을 확인한 뒤 기도제목을 다시 확인해 주세요.'},409);
- return response(request,env,{enabled,released:who.released,group:who.group,audience:officialsOnly(who)?'officials':'group',publication:who.publication,own:enabled?await prayerValue(row,keys,config.event):null,rows,checkedAt:now});
+ return response(request,env,{enabled:enabledNow,released:who.released,group:who.group,audience:officialsOnly(who)?'officials':'group',publication:who.publication,own:enabledNow?await prayerValue(row,keys,config.event):null,rows:enabledNow?safeRows:[],checkedAt:now});
 }
 
 // Pastor credentials grant read-only access to explicitly consented reflections.
@@ -336,15 +339,16 @@ async function pastorRoute(request,env,config,keys,now,ipKey,path){
   if(division==='새가족초원'&&p.classificationVersion!==1)continue;
   const matched=reflectionConflict(author)?[]:scopes.filter(scope=>scope===division);
   if(!matched.length){if(accountSelection(account).includes('*')&&!pastorScopeNames.includes(division))unassigned++;continue;}
-  rows.push({name:author.name,group:author.groupName,department:author.department,division,roles:author.roles,text:value.text,updated:value.updated});
+  rows.push({locator:item.locator,revision:item.revision,row:{name:author.name,group:author.groupName,department:author.department,division,roles:author.roles,text:value.text,updated:value.updated}});
  }
+ const safeRows=await freshSharedRows(env.DB,config.event,rows);
  // Recheck revocation, sharing and publication after the async scan.
  const current=await env.DB.prepare('SELECT enabled,revision FROM pastor_accounts WHERE event=? AND username=?').bind(config.event,account.username).first();
  if(!current?.enabled||current.revision!==account.revision)return response(request,env,{error:'목회자 조회 권한이 중지되었습니다. 다시 로그인해 주세요.'},401);
  const newest=await env.DB.prepare('SELECT publication_id FROM admin_vaults WHERE event=?').bind(config.event).first();
  if(newest?.publication_id!==active.publication_id)return response(request,env,{error:'명단이 갱신되었습니다. 다시 확인해 주세요.'},409);
  if(!await prayerEnabled(env.DB,config.event))return response(request,env,{rows:[],departments,scopes,enabled:false,unassigned:0,checkedAt:now});
- return response(request,env,{rows,departments,scopes,enabled:true,unassigned,checkedAt:now});
+ return response(request,env,{rows:safeRows,departments,scopes,enabled:true,unassigned,checkedAt:now});
 }
 
 export default {
@@ -354,6 +358,6 @@ export default {
  if(url.pathname.startsWith('/admin/')||url.pathname==='/public')return await cloudRoute(request,env,config,keys,now,ipKey,url.pathname);
  if(url.pathname==='/registry')return await register(request,env,config,keys,now);
  const p=await body(request,2048);if(p.event!==config.event||typeof p.name!=='string'||!p.name.trim()||p.name.length>80||typeof p.last4!=='string'||!/^\d{4}$/.test(p.last4))return response(request,env,{error:generic},401);const nameKey=await mac(keys.hmac,'name:'+config.event+':'+normalizeName(p.name));if(!await budget(env.DB,'name:'+nameKey,10,900,now))return response(request,env,{error:'조회 시도가 많습니다. 15분 뒤 다시 시도해 주세요.'},429);const active=await env.DB.prepare('SELECT * FROM login_active WHERE event=?').bind(config.event).first();if(!active)return response(request,env,{error:'운영진이 로그인 명단을 등록 중입니다.'},503);const hash=await lookup(keys.hmac,config.event,p.name,p.last4),row=await env.DB.prepare('SELECT iv,ciphertext FROM login_rows WHERE registry=? AND lookup_hash=?').bind(active.registry,hash).first();if(!row)return response(request,env,{error:generic},401);const data=await decrypt(keys.aes,row,config.event,active.registry,hash);let person;const published=await env.DB.prepare('SELECT bundle FROM cloud_bundles WHERE id=? AND event=?').bind(active.registry,config.event).first();if(published){try{const bundle=JSON.parse(published.bundle);person=await prayerIdentity(env.DB,config,data.code,{publication:active.registry,bundle,latest:await prayerUnzip(unb64(bundle.latest.p))});if(normalizeName(person.name)!==normalizeName(p.name)||person.loginIdentity&&person.loginIdentity!==normalizeName(p.name)+'\0'+p.last4)return response(request,env,{error:generic},401)}catch{return response(request,env,{error:generic},401)}}return response(request,env,{code:data.code,event:config.event,version:active.version,publication:active.registry,...(person?{personId:person.personId}: {})});
- }catch(e){if(e.message==='participant-binding')return response(request,env,{error:'로그인 명단과 개인 배정 정보가 일치하지 않습니다. 최신 명단을 저장한 뒤 다시 반영해 주세요.'},409);const configError=e.message==='configuration';return response(request,env,{error:configError?'로그인 서버 설정을 완료해 주세요.':'요청을 처리하지 못했습니다. 입력 또는 서버 상태를 확인해 주세요.'},configError?503:400)}},
+ }catch(e){if(e.message==='participant-reuse')return response(request,env,{error:'다른 참가자에게 기존 개인 계정을 재사용할 수 없습니다. 식별번호를 확인하고 신규 참가자는 새 번호로 등록하세요.'},409);if(e.message==='participant-binding')return response(request,env,{error:'로그인 명단과 개인 배정 정보가 일치하지 않습니다. 최신 명단을 저장한 뒤 다시 반영해 주세요.'},409);const configError=e.message==='configuration';return response(request,env,{error:configError?'로그인 서버 설정을 완료해 주세요.':'요청을 처리하지 못했습니다. 입력 또는 서버 상태를 확인해 주세요.'},configError?503:400)}},
  async scheduled(event,env){const cutoff=Math.floor(Date.now()/1000)-86400;await env.DB.batch([env.DB.prepare('DELETE FROM login_limits WHERE expires<?').bind(cutoff),env.DB.prepare('DELETE FROM login_rows WHERE created<? AND registry NOT IN(SELECT registry FROM login_active)').bind(cutoff),env.DB.prepare('DELETE FROM login_parts WHERE created<? AND registry NOT IN(SELECT registry FROM login_active)').bind(cutoff)])}
 };
