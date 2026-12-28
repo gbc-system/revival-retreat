@@ -175,3 +175,10 @@ button.settings-refresh{display:flex;align-items:center;gap:14px;width:100%;text
 .scope-options{border:1px solid #51483d;border-radius:10px;padding:10px 12px;margin:14px 0 0;min-width:0}.scope-options legend{padding:0 5px;font-size:14px;color:var(--muted)}.scope-options label{display:inline-flex;align-items:center;gap:7px;margin:5px 14px 5px 0;font-size:14px;color:var(--cream)}.scope-options input{width:17px;height:17px;margin:0;accent-color:#e8c394;flex:none}.scope-options small{font-size:12px}.pastor-departments{display:flex;flex-wrap:wrap}.pastor-departments button{flex:1 0 100px;min-width:0}
 
 .pastor-person{flex-wrap:wrap}.pastor-original-department{display:block;margin:-4px 0 9px;color:var(--muted);font-size:.8125rem}
+
+/* Signed-in pastor examples stay separate from operational reflections. */
+.pastor-example-controls{margin:1rem 0;display:grid;gap:.65rem;justify-items:start}
+.pastor-example-controls button{min-height:44px;max-width:100%}
+.pastor-example-notice{margin:0;padding:.8rem 1rem;border:1px solid #94724b;border-radius:12px;background:#292318;color:#e9c695;line-height:1.65;overflow-wrap:anywhere}
+.pastor-example-notice[hidden]{display:none}
+@media(max-width:540px){.pastor-example-controls{margin:.75rem 0}.pastor-example-notice{font-size:.85rem;padding:.65rem .8rem}}
