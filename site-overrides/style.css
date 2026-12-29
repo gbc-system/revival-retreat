@@ -182,3 +182,28 @@ button.settings-refresh{display:flex;align-items:center;gap:14px;width:100%;text
 .pastor-example-notice{margin:0;padding:.8rem 1rem;border:1px solid #94724b;border-radius:12px;background:#292318;color:#e9c695;line-height:1.65;overflow-wrap:anywhere}
 .pastor-example-notice[hidden]{display:none}
 @media(max-width:540px){.pastor-example-controls{margin:.75rem 0}.pastor-example-notice{font-size:.85rem;padding:.65rem .8rem}}
+
+/* Keep import review readable without horizontal scrolling on phones. */
+.admin-page #previewPanel .section-heading>div{min-width:0}
+.admin-page #previewPanel #dataWarnings{white-space:pre-line;word-break:keep-all;overflow-wrap:anywhere;line-height:1.8}
+.admin-page #previewPanel #dataWarnings:not(:empty){padding:12px 14px;border:1px solid #685538;border-radius:10px;background:#2c261b;color:#e5ccaa}
+@media(max-width:600px){
+ .admin-page #previewPanel .section-heading{gap:10px;margin-bottom:16px}
+ .admin-page #previewPanel .step-number{display:flex;align-items:center;justify-content:center;flex:0 0 28px;width:28px;height:28px;line-height:1}
+ .admin-page #previewPanel .section-heading h2{font-size:18px;line-height:28px}
+ .admin-page #previewPanel .section-heading p{line-height:1.65;margin-top:5px}
+ .admin-page #previewPanel .review-summary{font-size:13px;line-height:1.8;padding:12px 14px;overflow-wrap:anywhere}
+ .admin-page #previewPanel .table-scroll{overflow:visible;max-height:none;border:0;border-radius:0}
+ .admin-page #previewPanel table,.admin-page #previewPanel tbody{display:block;width:100%;min-width:0}
+ .admin-page #previewPanel thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+ .admin-page #previewPanel tr{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;padding:4px 14px;border:1px solid #45402f;border-radius:12px;background:#202019;margin:0 0 12px}
+ .admin-page #previewPanel td{display:block;white-space:normal;overflow-wrap:anywhere;padding:11px 0;line-height:1.65;border-bottom:1px solid #37372e;font-size:13px}
+ .admin-page #previewPanel td::before{content:attr(data-label);display:block;font-size:11px;font-weight:500;color:#aaa18b;margin-bottom:3px}
+ .admin-page #previewPanel td:first-child{font-weight:650;font-size:14px;color:#f2e5cf}
+ .admin-page #previewPanel td:nth-child(n+3){grid-column:1/-1}
+ .admin-page #previewPanel td:last-child{border-bottom:0}
+ .admin-page #previewPanel td:empty::after{content:'변경 없음';color:#aaa18b}
+ .admin-page #previewPanel .confirm-area{display:flex;flex-direction:column;align-items:stretch;gap:14px;margin-top:16px}
+ .admin-page #previewPanel .confirm-area p{line-height:1.8}
+ .admin-page #previewPanel .confirm-area button{width:100%;min-height:48px;white-space:normal}
+}
