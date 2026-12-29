@@ -15,10 +15,11 @@ async function decrypt(box){if(!box)return undefined;if(box.format!=='RV-LOCAL-1
 G.Store={async get(key){const value=await rawGet(key);return key==='attendee'||key.startsWith('prayer:')?decrypt(value):value},async set(key,value){if(key==='attendee')return G.Store.commitAttendee(value);return rawSet(key,key.startsWith('prayer:')?await encrypt(value):value)},
 async commitVault(value,expected){const d=await open();return new Promise((ok,no)=>{const t=d.transaction('kv','readwrite'),store=t.objectStore('kv'),r=store.get('adminVault');let conflict=false;r.onsuccess=()=>{if(JSON.stringify(r.result??null)!==JSON.stringify(expected??null)){conflict=true;t.abort();return}store.put(value,'adminVault')};t.oncomplete=()=>ok();t.onerror=()=>no(t.error);t.onabort=()=>no(conflict?Error('다른 관리자 탭에서 수정되었습니다. 다시 잠금 해제 후 작업하세요.'):t.error||Error('저장 취소'))})},
 identity,
-async commitAttendee(value,{login=false,expectedIdentity}={}){for(let attempt=0;attempt<8;attempt++){
+// Only explicit offline re-preparation may clear readiness; keep newer identity-bound assignments.
+async commitAttendee(value,{login=false,expectedIdentity,resetReady=false}={}){for(let attempt=0;attempt<8;attempt++){
 const before=await rawGet('attendee'),old=await decrypt(before);if(expectedIdentity!==undefined&&identity(old)!==expectedIdentity)throw changed();
 let chosen=structuredClone(value);
-if(!login&&old?.session?.config.event===value.session.config.event&&old.session.token.locator===value.session.token.locator){if(old.session.version>value.session.version){if(identity(old)!==identity(value))throw changed();return old;}if(old.session.version===value.session.version&&old.session.ready)chosen.session.ready=true;}
+if(!login&&old?.session?.config.event===value.session.config.event&&old.session.token.locator===value.session.token.locator){if(old.session.version>value.session.version){if(identity(old)!==identity(value))throw changed();if(!resetReady)return old;chosen=structuredClone(old);chosen.session.ready=false;}if(!resetReady&&old.session.version===value.session.version&&old.session.ready)chosen.session.ready=true;}
 const box=await encrypt(chosen),d=await open();const committed=await new Promise((ok,no)=>{const t=d.transaction('kv','readwrite'),store=t.objectStore('kv'),request=store.get('attendee');let conflict=false;request.onsuccess=()=>{if(request.result?.rev!==before?.rev){conflict=true;t.abort();return}store.put(box,'attendee')};t.oncomplete=()=>ok(true);t.onabort=()=>conflict?ok(false):no(t.error||Error('개인 정보 저장 취소'));t.onerror=()=>{if(!conflict)no(t.error)}});
 if(committed){announce();return chosen;}
 }throw Error('다른 탭에서 개인 정보를 갱신 중입니다. 다시 시도하세요.')},

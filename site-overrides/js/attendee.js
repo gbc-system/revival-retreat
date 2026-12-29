@@ -5,7 +5,7 @@ const labels={old:'이전 버전의 QR코드입니다. 현재 저장된 최신 �
 function identityError(){const e=Error('입력한 성명과 개인 배정 정보가 일치하지 않습니다. 본인 이름으로 다시 로그인해 주세요.');e.code='PARTICIPANT_IDENTITY_MISMATCH';return e}
 function checkIdentity(session,{name=session?.authName||session?.base?.name,identity=session?.authIdentity,personId,allowCancelled=true}={}){const p=session?.private;if(p?.cancelled&&allowCancelled&&p.id===session.base?.id)return session;if(!p||p.cancelled||typeof p.name!=='string'||!p.name.trim()||!name||Lookup.name(p.name)!==Lookup.name(name)||session.base?.id!==p.id||personId&&p.id!==personId||identity&&p.loginIdentity&&p.loginIdentity!==identity)throw identityError();return session}
 function clearIdentityView(){record=null;stopCamera();$('cards').replaceChildren();$('welcome').textContent='';render();$('loginButton').disabled=false;}
-async function persist(next,{login=false}={}){const expectedIdentity=login?undefined:RV.sessionIdentity(record?.session);const saved=await Store.commitAttendee(next,{login,expectedIdentity});checkIdentity(saved.session,{name:next.session.authName||next.session.private.name,identity:next.session.authIdentity,personId:next.session.private.id});record=saved;render();}
+async function persist(next,{login=false,resetReady=false}={}){const expectedIdentity=login?undefined:RV.sessionIdentity(record?.session);const saved=await Store.commitAttendee(next,{login,expectedIdentity,resetReady});checkIdentity(saved.session,{name:next.session.authName||next.session.private.name,identity:next.session.authIdentity,personId:next.session.private.id});record=saved;render();}
 // Present existing lecture text without changing stored assignments or Excel columns.
 function lecturePresentation(value){
  const original=String(value||'').trim();let before=original,affiliation='';
@@ -67,7 +67,15 @@ async function refresh({notify=false}={}){
 let refreshQueued=false;const assignmentPoll=Lookup.poll();
 function requestRefresh(){if(!record||!navigator.onLine||document.hidden||refreshQueued||!assignmentPoll.due()||Date.now()-Date.parse(record.session.lastVerifiedAt||0)<Lookup.POLL_MS)return;refreshQueued=true;assignmentPoll.start();return serial(async()=>{try{await refresh();assignmentPoll.success()}catch(error){assignmentPoll.failure(error)}finally{refreshQueued=false}})}
 
-async function prepare(){await UI.offline();if(globalThis.Schedule)await Schedule.prime(record?.session?.config);const next=RV.clone(record);next.session.ready=true;await persist(next);const check=await Store.get('attendee');RV.assert(check.session.ready,'저장 검증 실패');$('message').hidden=true;savedFreshness()}
+async function prepare(){
+ const pending=RV.clone(record);pending.session.ready=false;await persist(pending,{resetReady:true});
+ await UI.offline();
+ RV.assert(globalThis.Schedule?.offlineReady,'일정표 프로그램을 확인하지 못했습니다. 최신 화면을 다시 불러온 뒤 준비해 주세요.');
+ await Schedule.prime(record.session.config,{force:true});
+ RV.assert(await Schedule.offlineReady(record.session.config),'배정은 저장했지만 일정표를 저장하지 못했습니다. 인터넷 연결을 확인한 뒤 ‘오프라인 준비 다시 하기’를 눌러 주세요.');
+ const next=RV.clone(record);next.session.ready=true;await persist(next);
+ const check=await Store.get('attendee');RV.assert(check.session.ready,'저장 검증 실패');$('message').hidden=true;savedFreshness();
+}
 // The participant screen always uses name + last four digits. Configuration failures
 // must never fall back to the former individual-code form.
 async function loginMode(){const seed=await fetchJSON('./published/config.json'),config=seed.cloud?.enabled?(await Lookup.public(seed,'config')).value:seed;RV.assert(config.login?.mode==='name-last4','로그인 설정을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요. 계속되면 운영진에게 알려주세요.');Lookup.endpoint(config.login.endpoint);loginConfig=config;return config;}
