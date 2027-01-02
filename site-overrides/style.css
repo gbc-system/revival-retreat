@@ -211,7 +211,7 @@ button.settings-refresh{display:flex;align-items:center;gap:14px;width:100%;text
 /* Venue color fills the complete lecture card; keep neutral styling for unassigned places. */
 .attendee .lecture-card[data-venue]{--cream:#202522;--muted:#536059;color:var(--cream);background:var(--venue-bg);border:2px solid var(--venue-border)}
 .attendee .lecture-card[data-venue="auditorium"]{--venue-bg:#FFF0B8;--venue-border:#D99418;--line:#D4BB75;--venue-ink:#B5441D}
-.attendee .lecture-card[data-venue="main"]{--venue-bg:#D8EFDF;--venue-border:#75A88B;--line:#A5C4AE;--venue-ink:#245E45}
+.attendee .lecture-card[data-venue="main"]{--venue-bg:#B7DEB1;--venue-border:#6A9E62;--line:#8BB584;--venue-ink:#245E45;--muted:#4D5A50}
 .attendee .lecture-card[data-venue="seminar"]{--venue-bg:#D7EEF8;--venue-border:#66AFCA;--line:#A1C6D6;--venue-ink:#205C77}
 .attendee .lecture-card[data-venue] .lecture-title,.attendee .lecture-card[data-venue] .lecture-speaker,.attendee .lecture-card[data-venue] .lecture-meta dd{color:var(--cream)}
 .attendee .lecture-card[data-venue] .lecture-affiliation{color:var(--muted)}
