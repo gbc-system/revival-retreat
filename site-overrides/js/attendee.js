@@ -17,6 +17,7 @@ function lecturePresentation(value){
 }
 function lectureCard(label,value,place,time){
  const card=UI.node('article',undefined,'card lecture-card'),copy=lecturePresentation(value||'미배정');
+ const venue=value&&value!=='미배정'?RV.lectureVenueTone(place):'';if(venue)card.dataset.venue=venue;
  card.append(UI.node('h2',label,'lecture-label'),UI.node('h3',copy.title,'lecture-title'));
  if(copy.speaker)card.append(UI.node('p',copy.speaker,'lecture-speaker'));
  if(copy.affiliation)card.append(UI.node('p',copy.affiliation,'lecture-affiliation'));
